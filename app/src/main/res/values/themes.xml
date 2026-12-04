@@ -6,6 +6,7 @@
     </style>
     <style name="Theme.Thirai.Player" parent="android:Theme.Material.NoActionBar.Fullscreen">
         <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:windowFullscreen">true</item>
     </style>
     <color name="ground">#FF1A0A0D</color>
     <color name="crimson">#FF8E1426</color>

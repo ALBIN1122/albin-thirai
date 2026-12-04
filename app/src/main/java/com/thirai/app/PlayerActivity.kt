@@ -9,6 +9,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
@@ -35,12 +36,18 @@ class PlayerActivity : Activity() {
     private lateinit var info: TextView
     private lateinit var spinner: ProgressBar
     private var errorBox: View? = null
+    private lateinit var bar: LinearLayout
+    private lateinit var fillBtn: Button
+    private var fill = false
     private val ui = Handler(Looper.getMainLooper())
     private lateinit var videoId: String
     private lateinit var title: String
     private lateinit var repo: FreeRepo
 
-    private val hideInfo = Runnable { info.animate().alpha(0f).setDuration(400).start() }
+    private val hideInfo = Runnable {
+        info.animate().alpha(0f).setDuration(400).start()
+        bar.animate().alpha(0f).setDuration(400).withEndAction { bar.visibility = View.GONE }.start()
+    }
     private val saver = object : Runnable {
         override fun run() { savePosition(); ui.postDelayed(this, 5000) }
     }
@@ -53,10 +60,11 @@ class PlayerActivity : Activity() {
         repo = FreeRepo.get(this)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        WindowInsetsControllerCompat(window, window.decorView).apply {
-            hide(WindowInsetsCompat.Type.systemBars())
-            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        if (android.os.Build.VERSION.SDK_INT >= 28) window.attributes = window.attributes.apply {
+            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         }
+        immersive()
+        fill = getSharedPreferences("thirai", MODE_PRIVATE).getBoolean("fillScreen", false)
 
         val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         web = WebView(this).apply {
@@ -82,12 +90,33 @@ class PlayerActivity : Activity() {
                 intArrayOf(Color.argb(200, 0, 0, 0), Color.TRANSPARENT))
         }
         root.addView(info, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.TOP))
+
+        // Touch controls, shown for a few seconds whenever the screen is touched.
+        bar = LinearLayout(this).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(16), dp(10), dp(16), dp(10))
+            background = GradientDrawable().apply { setColor(Color.argb(170, 0, 0, 0)); cornerRadius = dp(28).toFloat() }
+            visibility = View.GONE
+        }
+        fun btn(label: String, onClick: () -> Unit) = Button(this).apply {
+            text = label; isAllCaps = false; textSize = 15f; setTextColor(Color.WHITE)
+            background = null; minWidth = dp(64)
+            setOnClickListener { onClick(); showInfo(info.text.toString()) }
+        }.also { bar.addView(it) }
+        btn("« 10 s") { js("seek(-10)") }
+        btn("Play / Pause") { js("toggle()") }
+        btn("10 s »") { js("seek(10)") }
+        fillBtn = btn("") { setFill(!fill) }
+        fillLabel()
+        root.addView(bar, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
+            .apply { bottomMargin = dp(56) })
         setContentView(root)
 
         val start = repo.resumeAt(videoId)
         val html = assets.open("player.html").bufferedReader().readText()
             .replace("{{ID}}", videoId.filter { it.isLetterOrDigit() || it == '-' || it == '_' })
             .replace("{{START}}", start.toString())
+            .replace("{{FILL}}", fill.toString())
         web.loadDataWithBaseURL("https://thirai.app/", html, "text/html", "utf-8", null)
         showInfo(if (start > 0) "$title\nResuming from ${clock(start)}" else title)
     }
@@ -137,6 +166,7 @@ class PlayerActivity : Activity() {
         box.addView(row)
         (web.parent as FrameLayout).addView(box, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         errorBox = box
+        bar.visibility = View.GONE
         (if (code != 100) yt else back).requestFocus()
     }
 
@@ -151,11 +181,38 @@ class PlayerActivity : Activity() {
             }
             KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { js("seek($jump)"); showInfo("» $jump s") }
             KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_REWIND -> { js("seek(-$jump)"); showInfo("« $jump s") }
+            KeyEvent.KEYCODE_MENU -> { setFill(!fill); showInfo(if (fill) "Fill screen" else "Fit screen") }
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_INFO -> showInfo(title)
             else -> return super.dispatchKeyEvent(e)
         }
         return true
     }
+
+    private fun setFill(on: Boolean) {
+        fill = on
+        getSharedPreferences("thirai", MODE_PRIVATE).edit().putBoolean("fillScreen", on).apply()
+        js("setFill($on)"); fillLabel()
+    }
+
+    private fun fillLabel() { fillBtn.text = if (fill) "Fit screen" else "Fill screen" }
+
+    private fun immersive() = WindowInsetsControllerCompat(window, window.decorView).apply {
+        hide(WindowInsetsCompat.Type.systemBars())
+        systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) immersive()   // some phones bring the bars back after a popup or notification
+    }
+
+    override fun dispatchTouchEvent(e: MotionEvent): Boolean {
+        if (e.action == MotionEvent.ACTION_DOWN && errorBox == null && !tv) showInfo(info.text.toString())
+        return super.dispatchTouchEvent(e)
+    }
+
+    private val tv by lazy { (getSystemService(UI_MODE_SERVICE) as android.app.UiModeManager).currentModeType ==
+        android.content.res.Configuration.UI_MODE_TYPE_TELEVISION }
 
     private fun js(code: String) = web.evaluateJavascript(code, null)
 
@@ -169,6 +226,7 @@ class PlayerActivity : Activity() {
     private fun showInfo(text: String) {
         info.text = text
         info.animate().cancel(); info.alpha = 1f
+        if (!tv && errorBox == null) { bar.animate().cancel(); bar.alpha = 1f; bar.visibility = View.VISIBLE }
         ui.removeCallbacks(hideInfo); ui.postDelayed(hideInfo, 3500)
     }
 

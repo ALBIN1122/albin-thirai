@@ -3,7 +3,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
 <style>
 html,body{margin:0;height:100%;background:#000;overflow:hidden}
-#p{position:absolute;inset:0;width:100%;height:100%}
+#p{position:absolute;left:0;top:0;width:100%;height:100%;border:0}
 </style>
 </head><body>
 <div id="p"></div>
@@ -17,7 +17,7 @@ function onYouTubeIframeAPIReady() {
     playerVars: { autoplay: 1, controls: 1, rel: 0, fs: 0, playsinline: 1, iv_load_policy: 3,
                   start: {{START}}, origin: 'https://thirai.app' },
     events: {
-      onReady: function (e) { e.target.playVideo(); Android.ready(e.target.getDuration() || 0); },
+      onReady: function (e) { layout(); e.target.playVideo(); Android.ready(e.target.getDuration() || 0); },
       onStateChange: function (e) { Android.state(e.data); },
       onError: function (e) { Android.error(e.data); }
     }
@@ -34,6 +34,18 @@ function seek(d) {
 function pos() {
   return player && player.getCurrentTime ? [player.getCurrentTime(), player.getDuration()].join(',') : '';
 }
+var fill = {{FILL}};
+/* Fill: zoom the 16:9 picture until it covers the whole screen (edges are cropped). Fit: whole picture, black bars. */
+function layout() {
+  var el = document.getElementById('p'); if (!el) return;
+  var W = window.innerWidth, H = window.innerHeight, st = el.style;
+  st.left = '0'; st.top = '0'; st.width = W + 'px'; st.height = H + 'px';
+  if (!fill || !W || !H) return;
+  if (W / H > 16 / 9) { var h = W * 9 / 16; st.height = h + 'px'; st.top = ((H - h) / 2) + 'px'; }
+  else { var w = H * 16 / 9; st.width = w + 'px'; st.left = ((W - w) / 2) + 'px'; }
+}
+function setFill(on) { fill = !!on; layout(); }
+window.addEventListener('resize', layout);
 function pause() { if (player && player.pauseVideo) player.pauseVideo(); }
 var s = document.createElement('script');
 s.src = 'https://www.youtube.com/iframe_api';
