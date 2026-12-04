@@ -1,5 +1,5 @@
 {
-  "version": "1.8",
-  "notes": "- Fits every phone: small and large screens, tablets, landscape, and large system text.\n- Tabs wrap onto a second line instead of running off the screen.\n- On tablets and sideways phones, the film page shows the poster beside the details.\n- Includes the 1.7 fix for the app closing on open.",
+  "version": "1.9",
+  "notes": "New Albin Thirai logo at the top of the app.",
   "apk": "https://raw.githubusercontent.com/ALBIN1122/albin-thirai/main/updates/AlbinThirai.apk"
 }

@@ -39,7 +39,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -194,14 +199,7 @@ fun App(store: Store, startTab: Int = 0, startFilm: String? = null) {
 private fun Header(tab: Int, tv: Boolean, store: Store, repo: FreeRepo, onTab: (Int) -> Unit, onSurprise: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Column(Modifier.weight(1f)) {
-                val narrow = LocalConfiguration.current.screenWidthDp < 380
-                Text("ஆல்பின் திரை", fontSize = if (tv) 40.sp else if (narrow) 21.sp else 26.sp,
-                    lineHeight = if (tv) 46.sp else if (narrow) 27.sp else 32.sp,
-                    maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Black, color = Marigold)
-                Text("Albin Thirai · Tamil films", fontSize = if (tv) 18.sp else 13.sp, color = Muted,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
+            Logo(tv, Modifier.weight(1f))
             OutlinedButton(onClick = onSurprise, contentPadding = PaddingValues(horizontal = 14.dp)) {
                 Text("Surprise", maxLines = 1, softWrap = false)
             }
@@ -214,6 +212,38 @@ private fun Header(tab: Int, tv: Boolean, store: Store, repo: FreeRepo, onTab: (
                 FilterChip(selected = tab == i, onClick = { onTab(i) }, label = { Text(l, maxLines = 1, softWrap = false) },
                     colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Crimson, selectedLabelColor = Jasmine))
             }
+        }
+    }
+}
+
+/** Wordmark: the gold "A" disc from the app icon, then ALBIN THIRAI with a gold gradient, Tamil name beneath. */
+@Composable
+private fun Logo(tv: Boolean, modifier: Modifier = Modifier) {
+    val narrow = LocalConfiguration.current.screenWidthDp < 380
+    val disc = if (tv) 64.dp else if (narrow) 40.dp else 46.dp
+    val big = if (tv) 34.sp else if (narrow) 16.sp else 22.sp
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (tv) 16.dp else 10.dp)) {
+        Box(
+            Modifier.size(disc).clip(CircleShape)
+                .background(Brush.radialGradient(listOf(Color(0xFFFFC93C), Marigold, Color(0xFFC98600))))
+                .border(2.dp, Jasmine.copy(alpha = .55f), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("A", color = Color(0xFF3A0A12), fontWeight = FontWeight.Black, fontSize = big * 1.15f, lineHeight = big * 1.15f)
+        }
+        Column {
+            Text(
+                buildAnnotatedString {
+                    withStyle(SpanStyle(color = Jasmine)) { append("ALBIN ") }
+                    withStyle(SpanStyle(brush = Brush.horizontalGradient(listOf(Color(0xFFFFD45C), Marigold, Color(0xFFE07A1F))))) {
+                        append("THIRAI")
+                    }
+                },
+                fontSize = big, lineHeight = big * 1.15f, fontWeight = FontWeight.Black, letterSpacing = if (narrow) 1.sp else 2.sp,
+                maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
+            )
+            Text(if (narrow) "ஆல்பின் திரை" else "ஆல்பின் திரை  ·  Tamil films", color = Muted, fontSize = if (tv) 17.sp else 12.sp,
+                letterSpacing = .5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
