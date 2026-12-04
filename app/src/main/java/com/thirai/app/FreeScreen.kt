@@ -56,7 +56,7 @@ fun FreeScreen(repo: FreeRepo, tv: Boolean, gutter: androidx.compose.ui.unit.Dp,
     val fresh = all.count { it.published > now - WEEK }
 
     LazyVerticalGrid(
-        columns = GridCells.Adaptive(if (tv) 250.dp else 160.dp),
+        columns = GridCells.Adaptive(if (tv) 250.dp else 136.dp),
         modifier = Modifier.fillMaxSize().safeDrawingPadding(),
         contentPadding = PaddingValues(start = gutter, end = gutter, top = if (tv) 24.dp else 8.dp, bottom = 32.dp),
         horizontalArrangement = Arrangement.spacedBy(if (tv) 20.dp else 12.dp),
@@ -139,7 +139,10 @@ private fun FreeCard(
                 .clip(shape).background(Crimson)
                 .clickable(interactionSource = src, indication = null, onClick = onPlay),
         ) {
-            Text(f.name, color = Jasmine, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.Center).padding(8.dp))
+            // Shown only until the thumbnail loads.
+            Text(f.name, color = Jasmine, fontWeight = FontWeight.Bold, fontSize = 13.sp, lineHeight = 17.sp, maxLines = 2,
+                overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier.align(Alignment.BottomCenter).padding(start = 10.dp, end = 10.dp, bottom = 10.dp, top = 36.dp))
             AsyncImage(model = f.thumb, contentDescription = f.name, contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize())
             if (isNew) Badge("New", Marigold, Color(0xFF2A1700), Modifier.align(Alignment.TopStart))

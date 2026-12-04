@@ -43,6 +43,9 @@ fun paletteOf(m: Movie): List<Color> = PALETTES[(m.id.hashCode() and 0x7fffffff)
 @Composable
 fun Poster(m: Movie, modifier: Modifier = Modifier, titleSize: TextUnit = 18.sp, showEnglish: Boolean = true) {
     val pal = remember(m.id) { paletteOf(m) }
+    // Long Tamil words get a smaller size so they are never broken in the middle of a word.
+    val longest = m.tamil.split(' ').maxOf { it.length }
+    val size = titleSize * (7f / longest).coerceIn(0.62f, 1f)
     Box(modifier) {
         Canvas(Modifier.fillMaxSize()) { drawPoster(m, pal) }
         Column(
@@ -52,8 +55,8 @@ fun Poster(m: Movie, modifier: Modifier = Modifier, titleSize: TextUnit = 18.sp,
                 .background(Brush.verticalGradient(listOf(Color.Transparent, pal[3].copy(alpha = .92f))))
                 .padding(start = 10.dp, end = 10.dp, top = 28.dp, bottom = 10.dp)
         ) {
-            Text(m.tamil, color = pal[4], fontSize = titleSize, fontWeight = FontWeight.Black,
-                lineHeight = titleSize * 1.15f, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            Text(m.tamil, color = pal[4], fontSize = size, fontWeight = FontWeight.Black,
+                lineHeight = size * 1.2f, maxLines = 3, overflow = TextOverflow.Ellipsis)
             if (showEnglish && m.tamil != m.title) {
                 Text(m.title, color = pal[2], fontSize = titleSize * .62f, fontWeight = FontWeight.SemiBold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)

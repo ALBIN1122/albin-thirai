@@ -16,6 +16,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -38,6 +40,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -69,7 +72,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         val store = Store(applicationContext)
         FreeRepo.schedule(applicationContext)
-        setContent { MaterialTheme(colorScheme = Scheme) { App(store); if (!CrashReport()) UpdatePrompt() } }
+        setContent { FitText { MaterialTheme(colorScheme = Scheme) { App(store, intent.getIntExtra("tab", 0), intent.getStringExtra("film")); if (!CrashReport()) UpdatePrompt() } } }
     }
 }
 
@@ -91,10 +94,10 @@ private fun Modifier.focusCard(shape: RoundedCornerShape, onClick: () -> Unit): 
 }
 
 @Composable
-fun App(store: Store) {
+fun App(store: Store, startTab: Int = 0, startFilm: String? = null) {
     val tv = isTv(LocalContext.current)
-    var open by rememberSaveable { mutableStateOf<String?>(null) }
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var open by rememberSaveable { mutableStateOf(startFilm) }
+    var tab by rememberSaveable { mutableIntStateOf(startTab) }
     var query by rememberSaveable { mutableStateOf("") }
     var genre by rememberSaveable { mutableStateOf<String?>(null) }
     var decade by rememberSaveable { mutableStateOf<Int?>(null) }
@@ -186,21 +189,29 @@ fun App(store: Store) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Header(tab: Int, tv: Boolean, store: Store, repo: FreeRepo, onTab: (Int) -> Unit, onSurprise: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("ஆல்பின் திரை", fontSize = if (tv) 40.sp else 26.sp, maxLines = 1, fontWeight = FontWeight.Black, color = Marigold)
-            Spacer(Modifier.width(10.dp))
-            Text("Albin Thirai · Tamil films", fontSize = if (tv) 20.sp else 16.sp, color = Muted,
-                modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            OutlinedButton(onClick = onSurprise) { Text("Surprise me") }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.weight(1f)) {
+                val narrow = LocalConfiguration.current.screenWidthDp < 380
+                Text("ஆல்பின் திரை", fontSize = if (tv) 40.sp else if (narrow) 21.sp else 26.sp,
+                    lineHeight = if (tv) 46.sp else if (narrow) 27.sp else 32.sp,
+                    maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Black, color = Marigold)
+                Text("Albin Thirai · Tamil films", fontSize = if (tv) 18.sp else 13.sp, color = Muted,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            OutlinedButton(onClick = onSurprise, contentPadding = PaddingValues(horizontal = 14.dp)) {
+                Text("Surprise", maxLines = 1, softWrap = false)
+            }
         }
         val labels = listOf("Watch free (${repo.films.value.size})", "Classics", "Watchlist (${store.watchlist.value.size})",
             "Seen (${store.watched.value.size})")
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            items(labels.size) { i ->
-                FilterChip(selected = tab == i, onClick = { onTab(i) }, label = { Text(labels[i], maxLines = 1) },
+        // Wraps onto a second line on narrow screens instead of running off the edge.
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            labels.forEachIndexed { i, l ->
+                FilterChip(selected = tab == i, onClick = { onTab(i) }, label = { Text(l, maxLines = 1, softWrap = false) },
                     colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Crimson, selectedLabelColor = Jasmine))
             }
         }
@@ -210,17 +221,18 @@ private fun Header(tab: Int, tv: Boolean, store: Store, repo: FreeRepo, onTab: (
 @Composable
 private fun Featured(m: Movie, tv: Boolean, store: Store, onOpen: () -> Unit) {
     val shape = RoundedCornerShape(16.dp)
+    // Height follows the text, so nothing is cut off at large text sizes or on narrow phones.
     Row(
-        Modifier.fillMaxWidth().height(if (tv) 300.dp else 220.dp).clip(shape).background(Crimson)
-            .focusCard(shape, onOpen),
+        Modifier.fillMaxWidth().clip(shape).background(Crimson).focusCard(shape, onOpen),
     ) {
-        Poster(m, Modifier.fillMaxHeight().aspectRatio(2f / 3f), titleSize = if (tv) 22.sp else 16.sp, showEnglish = false)
+        Poster(m, Modifier.width(if (tv) 200.dp else 112.dp).aspectRatio(2f / 3f), titleSize = if (tv) 22.sp else 14.sp,
+            showEnglish = false)
         Column(Modifier.weight(1f).padding(if (tv) 28.dp else 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Today's pick", color = Marigold, fontWeight = FontWeight.Bold, fontSize = 14.sp)
             Text(m.title, fontSize = if (tv) 40.sp else 24.sp, fontWeight = FontWeight.Black, lineHeight = if (tv) 42.sp else 26.sp,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text("${m.year} · ${m.director}", color = Jasmine.copy(alpha = .85f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(m.synopsis, color = Jasmine, fontSize = if (tv) 18.sp else 14.sp, maxLines = if (tv) 4 else 3,
+            Text(m.synopsis, color = Jasmine, fontSize = if (tv) 18.sp else 14.sp, maxLines = 4,
                 overflow = TextOverflow.Ellipsis)
             if (m.id in store.watchlist.value) Text("On your watchlist", color = Marigold, fontSize = 13.sp)
         }
@@ -321,13 +333,16 @@ private fun Detail(m: Movie, store: Store, repo: FreeRepo, tv: Boolean, gutter: 
     Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState())
         .padding(horizontal = gutter, vertical = if (tv) 28.dp else 8.dp)) {
         TextButton(onClick = onBack) { Text("← Back") }
-        if (tv) {
-            Row(horizontalArrangement = Arrangement.spacedBy(40.dp)) {
-                Poster(m, Modifier.width(280.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(14.dp)), titleSize = 26.sp)
+        // TV, tablets and phones on their side: poster beside the details. Upright phones: poster on top.
+        val wide = tv || LocalConfiguration.current.screenWidthDp >= 600
+        if (wide) {
+            Row(horizontalArrangement = Arrangement.spacedBy(if (tv) 40.dp else 24.dp)) {
+                Poster(m, Modifier.width(if (tv) 280.dp else 200.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(14.dp)),
+                    titleSize = if (tv) 26.sp else 20.sp)
                 Column(Modifier.weight(1f), content = info)
             }
         } else {
-            Poster(m, Modifier.fillMaxWidth(.62f).aspectRatio(2f / 3f).align(Alignment.CenterHorizontally)
+            Poster(m, Modifier.fillMaxWidth(.62f).widthIn(max = 280.dp).aspectRatio(2f / 3f).align(Alignment.CenterHorizontally)
                 .clip(RoundedCornerShape(14.dp)), titleSize = 24.sp)
             Spacer(Modifier.height(16.dp))
             Column(content = info)
@@ -352,3 +367,17 @@ private fun Fact(label: String, value: String) {
 }
 
 private fun norm(s: String) = s.lowercase().filter { it.isLetterOrDigit() }
+
+/**
+ * Follows the phone's text size, but only up to 1.15x: beyond that, titles and buttons stop fitting
+ * on narrow screens. Everything still scales with the phone's display size.
+ */
+@Composable
+private fun FitText(content: @Composable () -> Unit) {
+    val d = androidx.compose.ui.platform.LocalDensity.current
+    CompositionLocalProvider(
+        androidx.compose.ui.platform.LocalDensity provides
+            androidx.compose.ui.unit.Density(d.density, minOf(d.fontScale, 1.15f)),
+        content = content,
+    )
+}
