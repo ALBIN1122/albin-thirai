@@ -34,17 +34,26 @@ function seek(d) {
 function pos() {
   return player && player.getCurrentTime ? [player.getCurrentTime(), player.getDuration()].join(',') : '';
 }
-var fill = {{FILL}};
-/* Fill: zoom the 16:9 picture until it covers the whole screen (edges are cropped). Fit: whole picture, black bars. */
+var mode = '{{MODE}}';
+/* fit: whole picture, black bars.  fill: zoom until the screen is covered (edges cropped).
+   stretch: pull the picture out to the screen's shape (nothing cropped, people look a little wider). */
 function layout() {
   var el = document.getElementById('p'); if (!el) return;
   var W = window.innerWidth, H = window.innerHeight, st = el.style;
+  st.transform = ''; st.transformOrigin = '0 0';
   st.left = '0'; st.top = '0'; st.width = W + 'px'; st.height = H + 'px';
-  if (!fill || !W || !H) return;
-  if (W / H > 16 / 9) { var h = W * 9 / 16; st.height = h + 'px'; st.top = ((H - h) / 2) + 'px'; }
-  else { var w = H * 16 / 9; st.width = w + 'px'; st.left = ((W - w) / 2) + 'px'; }
+  if (mode === 'fit' || !W || !H) return;
+  var wide = W / H > 16 / 9;
+  if (mode === 'fill') {
+    if (wide) { var h = W * 9 / 16; st.height = h + 'px'; st.top = ((H - h) / 2) + 'px'; }
+    else { var w = H * 16 / 9; st.width = w + 'px'; st.left = ((W - w) / 2) + 'px'; }
+  } else if (mode === 'stretch') {
+    // A 16:9 player that fits, scaled unevenly to cover the screen exactly.
+    if (wide) { var w2 = H * 16 / 9; st.width = w2 + 'px'; st.transform = 'scale(' + (W / w2) + ',1)'; }
+    else { var h2 = W * 9 / 16; st.height = h2 + 'px'; st.transform = 'scale(1,' + (H / h2) + ')'; }
+  }
 }
-function setFill(on) { fill = !!on; layout(); }
+function setMode(m) { mode = m; layout(); }
 window.addEventListener('resize', layout);
 function pause() { if (player && player.pauseVideo) player.pauseVideo(); }
 var s = document.createElement('script');

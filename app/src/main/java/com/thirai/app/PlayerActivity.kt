@@ -38,7 +38,7 @@ class PlayerActivity : Activity() {
     private var errorBox: View? = null
     private lateinit var bar: LinearLayout
     private lateinit var fillBtn: Button
-    private var fill = false
+    private var mode = "fit"   // fit, fill or stretch
     private val ui = Handler(Looper.getMainLooper())
     private lateinit var videoId: String
     private lateinit var title: String
@@ -64,7 +64,8 @@ class PlayerActivity : Activity() {
             layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         }
         immersive()
-        fill = getSharedPreferences("thirai", MODE_PRIVATE).getBoolean("fillScreen", false)
+        val prefs = getSharedPreferences("thirai", MODE_PRIVATE)
+        mode = prefs.getString("screenMode", null) ?: if (prefs.getBoolean("fillScreen", false)) "fill" else "fit"
 
         val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         web = WebView(this).apply {
@@ -106,7 +107,7 @@ class PlayerActivity : Activity() {
         btn("« 10 s") { js("seek(-10)") }
         btn("Play / Pause") { js("toggle()") }
         btn("10 s »") { js("seek(10)") }
-        fillBtn = btn("") { setFill(!fill) }
+        fillBtn = btn("") { nextMode() }
         fillLabel()
         root.addView(bar, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
             .apply { bottomMargin = dp(56) })
@@ -116,7 +117,7 @@ class PlayerActivity : Activity() {
         val html = assets.open("player.html").bufferedReader().readText()
             .replace("{{ID}}", videoId.filter { it.isLetterOrDigit() || it == '-' || it == '_' })
             .replace("{{START}}", start.toString())
-            .replace("{{FILL}}", fill.toString())
+            .replace("{{MODE}}", mode)
         web.loadDataWithBaseURL("https://thirai.app/", html, "text/html", "utf-8", null)
         showInfo(if (start > 0) "$title\nResuming from ${clock(start)}" else title)
     }
@@ -181,20 +182,23 @@ class PlayerActivity : Activity() {
             }
             KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { js("seek($jump)"); showInfo("» $jump s") }
             KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_REWIND -> { js("seek(-$jump)"); showInfo("« $jump s") }
-            KeyEvent.KEYCODE_MENU -> { setFill(!fill); showInfo(if (fill) "Fill screen" else "Fit screen") }
+            KeyEvent.KEYCODE_MENU -> { nextMode(); showInfo(fillBtn.text.toString()) }
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_INFO -> showInfo(title)
             else -> return super.dispatchKeyEvent(e)
         }
         return true
     }
 
-    private fun setFill(on: Boolean) {
-        fill = on
-        getSharedPreferences("thirai", MODE_PRIVATE).edit().putBoolean("fillScreen", on).apply()
-        js("setFill($on)"); fillLabel()
+    /** Fit → Fill → Stretch → Fit. The choice is remembered for the next film. */
+    private fun nextMode() {
+        mode = when (mode) { "fit" -> "fill"; "fill" -> "stretch"; else -> "fit" }
+        getSharedPreferences("thirai", MODE_PRIVATE).edit().putString("screenMode", mode).apply()
+        js("setMode('$mode')"); fillLabel()
     }
 
-    private fun fillLabel() { fillBtn.text = if (fill) "Fit screen" else "Fill screen" }
+    private fun fillLabel() {
+        fillBtn.text = when (mode) { "fill" -> "Screen: Fill"; "stretch" -> "Screen: Stretch"; else -> "Screen: Fit" }
+    }
 
     private fun immersive() = WindowInsetsControllerCompat(window, window.decorView).apply {
         hide(WindowInsetsCompat.Type.systemBars())

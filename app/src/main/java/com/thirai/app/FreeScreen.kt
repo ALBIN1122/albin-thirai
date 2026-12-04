@@ -261,13 +261,9 @@ private fun FreeCard(
             if (focused) Text("▶", color = Jasmine, fontSize = 34.sp, modifier = Modifier.align(Alignment.Center)
                 .background(Crimson.copy(alpha = .85f), RoundedCornerShape(50)).padding(horizontal = 18.dp, vertical = 4.dp))
         }
-        Text(f.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            fontSize = if (tv) 17.sp else 15.sp, modifier = Modifier.padding(top = 6.dp))
-        if (f.tamil != null && f.tamil != f.name) Text(f.tamil, color = Marigold, fontSize = 13.sp, maxLines = 1,
-            overflow = TextOverflow.Ellipsis)
-        Text(listOfNotNull(f.year?.toString(), f.channel).joinToString(" · "), color = Muted, fontSize = 13.sp, maxLines = 1,
-            overflow = TextOverflow.Ellipsis)
-        if (f.credits.isNotEmpty()) Text(f.credits, color = Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        // Just the film's name: no channel, cast or year.
+        Text(f.name, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            fontSize = if (tv) 17.sp else 15.sp, lineHeight = if (tv) 21.sp else 19.sp, modifier = Modifier.padding(top = 6.dp))
     }
 }
 
