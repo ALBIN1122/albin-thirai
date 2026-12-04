@@ -11,7 +11,7 @@ Tamil films for Android phones and Android TV (one APK, Android 8.0+).
 1. Raise `versionCode` and `versionName` in `app/build.gradle.kts`.
 2. Put the signing key at `keystore/albin-thirai.jks` (it is never committed).
 3. Run `scripts/publish-update.sh "What's new"`. It builds the APK into `updates/` and writes `updates/update.json`.
-4. Commit, tag `v<versionName>`, and push the commit and the tag.
+4. Commit and push to `main`.
 
 Each time the app opens it reads `updates/update.json` from this repository and, when the version there is newer, shows an **Update available** popup that downloads and installs it.
 

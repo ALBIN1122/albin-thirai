@@ -1,5 +1,5 @@
 {
   "version": "1.5",
   "notes": "- Update popup: Albin Thirai now tells you when a new version is out and installs it for you.\n- New Albin Thirai logo and Android TV banner.\n- Films play inside the app, with resume and Continue watching.\n- 1,700+ free Tamil films from 37 official channels.",
-  "apk": "https://raw.githubusercontent.com/ALBIN1122/albin-thirai/v1.5/updates/AlbinThirai.apk"
+  "apk": "https://raw.githubusercontent.com/ALBIN1122/albin-thirai/main/updates/AlbinThirai.apk"
 }

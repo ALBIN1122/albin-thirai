@@ -16,7 +16,7 @@ import json, sys
 json.dump({
     "version": sys.argv[1],
     "notes": sys.argv[2],
-    "apk": f"https://raw.githubusercontent.com/ALBIN1122/albin-thirai/v{sys.argv[1]}/updates/AlbinThirai.apk",
+    "apk": f"https://raw.githubusercontent.com/ALBIN1122/albin-thirai/main/updates/AlbinThirai.apk",
 }, open("updates/update.json", "w"), ensure_ascii=False, indent=2)
 PY
-echo "Built $version. Commit updates/, tag it v$version, and push both: installed apps will offer the update."
+echo "Built $version. Commit updates/ and push to main: installed apps will offer the update."
