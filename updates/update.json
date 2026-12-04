@@ -1,5 +1,5 @@
 {
-  "version": "2.0",
-  "notes": "Films now use the whole phone screen: no black strip beside the camera notch. Tap the screen for controls, and 'Fill screen' to remove the black bars at the sides.",
+  "version": "2.1",
+  "notes": "Malayalam films added: over 1,300 from 16 official Malayalam channels. Watch free now opens with folders: Tamil and Malayalam, then a folder for each channel.",
   "apk": "https://raw.githubusercontent.com/ALBIN1122/albin-thirai/main/updates/AlbinThirai.apk"
 }

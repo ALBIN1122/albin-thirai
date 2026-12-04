@@ -28,7 +28,7 @@ import java.util.TimeZone
 import java.util.concurrent.TimeUnit
 
 /**
- * Official YouTube channels of Tamil studios, TV networks and licensed distributors that post
+ * Official YouTube channels of Tamil and Malayalam studios, TV networks and licensed distributors that post
  * complete films for free. Only these are followed, so pirate re-uploads never get in.
  */
 val CHANNELS = linkedMapOf(
@@ -72,33 +72,92 @@ val CHANNELS = linkedMapOf(
     "UCI4kPJWMQ0ZxwxBu9u9o7rQ" to "RJS Movies",
     "UCGojEpvkmAuzEE1qi2Z0qbA" to "RJS Screens",
     "UCaxpOAxtyzYrAtG9Vs3f2Yw" to "RJS Entertainment",
+    // Malayalam studios and distributors
+    "UCrtwzlQDYRs4vReNd_Ro91w" to "Millennium Cinemas",
+    "UCeM3IXubMXTH3LdsMQ3VAhw" to "Saina Movies",
+    "UCN8O3J_z9fdoF1xrYK89uOQ" to "Matinee Now",
+    "UCCylGvN1jEnQ3dB4iajSMCA" to "Speed Audio & Video",
+    "UCvDuMJoxQQDjOGyNVinvO2w" to "Speed Mammootty Movies",
+    "UC4QzHi13GWur9dX-nE7_ebQ" to "Online Movies",
+    "UCan_VmVc_Bw6gGZzT-CgShg" to "Malayalam Movie House",
+    "UCVgAX4cKkI3VhYtVmHUBASg" to "Music Zone Movies",
+    "UCqlDKUG6BMI1RS5SILuue-g" to "Malayalam Latest Movies",
+    "UC8By4wqKBbSZ8mAfc3UVuIw" to "Mollywood Movies",
+    "UCPKJnVrqHvxbQJkzgO71C7A" to "Film Library",
+    "UClUOQNymqPyWKgPM2xAJOpg" to "Chiriyo Chiri",
+    "UCVLeKfBcxBGLC3ZO1bEn-VQ" to "Sree Movies",
+    "UCee0BVDd1FOlEAVjpvfRgcw" to "SME Malayalam Movies",
+    "UC7wr_pLs8KVXkkXWZxHLR0A" to "East Coast",
+    "UC3tiCRbv_yT7IgxVc7J2djw" to "Cinema Villa",
 )
 
-/** Channels that also post films in other languages: only titles that say Tamil are taken. */
+/** The languages the app offers, each shown as its own folder. */
+enum class Lang(val label: String, val native: String) {
+    TA("Tamil", "தமிழ்"), ML("Malayalam", "മലയാളം")
+}
+
+/** Channels whose films are in Malayalam. Every other channel is Tamil, except the mixed ones. */
+private val MALAYALAM = setOf("Millennium Cinemas", "Saina Movies", "Matinee Now", "Speed Audio & Video",
+    "Speed Mammootty Movies", "Online Movies", "Malayalam Movie House", "Music Zone Movies", "Malayalam Latest Movies",
+    "Mollywood Movies", "Film Library", "Chiriyo Chiri", "Sree Movies", "SME Malayalam Movies", "East Coast", "Cinema Villa")
+
+/** Channels that post films in several languages: the title has to name the language. */
 private val MIXED = setOf("Eros Universe South")
 
-private val FULL = Regex("(?i)\\b(full|complete)\\b.{0,16}\\b(movie|film)|\\btamil\\s+(superhit\\s+|classic\\s+|old\\s+)?(movie|film)\\b|திரைப்படம்")
+private val FULL = Regex("(?i)\\b(full|complete)\\b.{0,16}\\b(movie|film)|\\btamil\\s+(superhit\\s+|classic\\s+|old\\s+)?(movie|film)\\b|திரைப்படம்" +
+    "|\\bmalayalam\\s+((super\\s*hit|classic|old|comedy|action|family|romantic|thriller)\\s+)*(movie|film)\\b")
 private val NOT_A_FILM = Regex("(?i)\\b(trailer|teaser|promo|scenes?|clips?|songs?|jukebox|glimpse|review|interview|episode|serial|making|bgm|shorts)\\b")
 private val OTHER_LANG = Regex("(?i)\\b(telugu|hindi|kannada|malayalam|bhojpuri|marathi|bengali)\\b|[\\u0900-\\u097F\\u0C00-\\u0D7F]")
 private val SAYS_TAMIL = Regex("(?i)\\btamil\\b|[\\u0B80-\\u0BFF]")
+private val SAYS_MALAYALAM = Regex("(?i)\\bmalayalam\\b|[\\u0D00-\\u0D7F]")
+private val NOT_MALAYALAM = Regex("(?i)\\b(tamil|telugu|hindi|kannada|bhojpuri|marathi|bengali)\\b")
 
-/** A full-length film in Tamil (original or dubbed), judged from its YouTube title. */
-fun isTamilFullFilm(title: String, channel: String, vetted: Boolean = false): Boolean {
-    if (!vetted && (!FULL.containsMatchIn(title) || NOT_A_FILM.containsMatchIn(title))) return false
+/** The language of a full-length film (original or dubbed), judged from its YouTube title; null if it is not one. */
+fun filmLanguage(title: String, channel: String, vetted: Boolean = false): Lang? {
+    if (!vetted && (!FULL.containsMatchIn(title) || NOT_A_FILM.containsMatchIn(title))) return null
     val tamil = SAYS_TAMIL.containsMatchIn(title)
-    if (channel in MIXED && !tamil) return false
-    return tamil || !OTHER_LANG.containsMatchIn(title)
+    val malayalam = SAYS_MALAYALAM.containsMatchIn(title)
+    return when {
+        channel in MALAYALAM -> if (malayalam || !NOT_MALAYALAM.containsMatchIn(title)) Lang.ML else null
+        channel in MIXED -> if (tamil) Lang.TA else if (malayalam) Lang.ML else null
+        tamil || !OTHER_LANG.containsMatchIn(title) -> Lang.TA
+        else -> null
+    }
 }
-private val TAMIL_CHARS = Regex("[\\u0B80-\\u0BFF]")
-private val PROMO = Regex("(?i)\\b(movie|film|watch free|tamil|hd|4k|lyca|divo|kalaignar|sun nxt|uie|tentkotta|eros|saina|subtitles?|blockbuster|super ?hit)\\b|^\\(?\\d{4}\\)?$")
+
+fun isTamilFullFilm(title: String, channel: String, vetted: Boolean = false) = filmLanguage(title, channel, vetted) == Lang.TA
+
+private val TAMIL_CHARS = Regex("[\\u0B80-\\u0BFF\\u0D00-\\u0D7F]")
+private val GENERIC = Regex("(?i)^((super\\s*hit|new|latest|old|classic|malayalam|tamil|comedy|action|family|romantic|thriller|political|mass|movie|film|full|hd|4k|uhd|enhanced|remastered|entertainer|drama|crime|suspense|horror|evergreen|dubbed|blockbuster|mohanlal|mammootty|&|and)\\s*)+$")
+private val PROMO = Regex("(?i)\\b(movie|film|watch free|tamil|malayalam|hd|4k|lyca|divo|kalaignar|sun nxt|uie|tentkotta|eros|saina|subtitles?|blockbuster|super ?hit)\\b|^\\(?\\d{4}\\)?$")
 
 /** Strips "Full Movie", "4K", "(2013)", "Super Hit Action Movie" and the like from a title part. */
 private fun clean(s: String): String = s
+    // "Commissioner Malayalam Movie", "Adanga Maru Malayalam Dubbed Blockbuster": the name comes before the language.
+    .replace(Regex("(?i)(?<=\\S)\\s+((evergreen|classic|super\\s*hit|old|new|latest)\\s+)*(malayalam|tamil)" +
+        "((\\s+(dubbed|blockbuster|super\\s*hit|comedy|action|family|romantic|thriller|crime|suspense|horror|drama|classic|evergreen|movie|film|full|hd))+\\b.*|\\s*)$"), "")
     .replace(Regex("(?i)^.*?\\b(super\\s*hit|blockbuster)\\b.*?\\bmovie\\b"), "")
-    .replace(Regex("(?i)(\\btamil\\s+)?\\b(full|complete)\\b.*$"), "")
+    .replace(Regex("(?i)(\\b(tamil|malayalam)\\s+)?\\b(full|complete)\\b.*$"), "")
+    .replace(Regex("(?i)\\b(4k|uhd|enhanced|remastered)\\b"), "")
     .replace(Regex("[\\p{So}\\uFE0F\\u200D]|\\p{Cs}"), "")
     .replace(Regex("(?i)\\[.*?\\]|\\(.*?\\)|\\{.*?\\}|\\b4k\\b|\\bhd\\b"), "")
     .trim(' ', '-', ':', '|', '–', ',')
+
+/** Latin letters a Tamil or Malayalam initial is usually spelt with, so "காவலன்" matches "Kaavalan" but not "Vijay". */
+private val INITIALS = mapOf(
+    "அஆஐ" to "a", "இஈ" to "ie", "உஊ" to "uo", "எஏ" to "ey", "ஒஓ" to "o", "க" to "kgc", "ங" to "n", "ச" to "scj",
+    "ஞ" to "ng", "டத" to "td", "ணநன" to "n", "ப" to "pb", "ம" to "m", "ய" to "y", "ரற" to "r", "லளழ" to "lz",
+    "வ" to "vw", "ஜ" to "j", "ஷஸ" to "s", "ஹ" to "h",
+    "അആഐ" to "a", "ഇഈ" to "ie", "ഉഊ" to "uo", "എഏ" to "ey", "ഒഓ" to "o", "കഖഗഘ" to "kgc", "ചഛ" to "cs",
+    "ജ" to "j", "ഞണന" to "n", "ടഠഡഢതഥദധ" to "td", "പഫബഭ" to "pbf", "മ" to "m", "യ" to "y", "രറ" to "r",
+    "ലളഴ" to "lz", "വ" to "vw", "ശഷസ" to "sc", "ഹ" to "h",
+)
+
+private fun soundsAlike(script: String, latin: String): Boolean {
+    val c = script.firstOrNull { it.isLetter() } ?: return false
+    val l = latin.firstOrNull { it.isLetter() }?.lowercaseChar() ?: return false
+    return INITIALS.entries.firstOrNull { c in it.key }?.value?.contains(l) ?: false
+}
 
 private val YEAR = Regex("\\b(19[4-9]\\d|20[0-3]\\d)\\b")
 
@@ -112,7 +171,24 @@ data class FreeFilm(
 ) {
     private val parts = raw.split(Regex("\\s+[|–-]\\s+|\\s*\\|\\s*")).map { it.trim() }.filter { it.isNotEmpty() }
 
-    val name: String = parts.firstOrNull()?.let(::clean)?.takeIf { it.length > 1 } ?: raw.take(40)
+    /** The language this film is in; the seed and the feeds only ever hold films that have one. */
+    val lang: Lang = filmLanguage(raw, channel, vetted = true) ?: Lang.TA
+
+    // Usually the first part; Malayalam uploads often lead with "Super Hit Comedy Full Movie | Name".
+    // A name written only in Tamil or Malayalam script gives way to the English spelling right after it
+    // (but not to a cast list); in "சிவகாசி Sivakasi" the script word is dropped. The script name is shown underneath.
+    val name: String = run {
+        val l = parts.take(3).map(::clean).filter { it.length > 1 && !GENERIC.matches(it) }
+        val first = l.firstOrNull() ?: return@run raw.take(40)
+        val latin = Regex("[A-Za-z]")
+        when {
+            !TAMIL_CHARS.containsMatchIn(first) -> first
+            latin.containsMatchIn(first) -> first.replace(Regex("[\\u0B80-\\u0BFF\\u0D00-\\u0D7F]+"), "")
+                .trim(' ', '-', ':', '|', '–', ',').ifEmpty { first }
+            else -> l.getOrNull(1)?.takeIf { latin.containsMatchIn(it) && !TAMIL_CHARS.containsMatchIn(it) &&
+                !Regex("[,&·]").containsMatchIn(it) && soundsAlike(first, it) } ?: first
+        }
+    }
 
     val tamil: String? = (parts.drop(1).firstOrNull { TAMIL_CHARS.containsMatchIn(it) }
         ?: name.takeIf { TAMIL_CHARS.containsMatchIn(it) })?.let(::clean)?.takeIf { it.isNotEmpty() && it.length < 40 }
@@ -175,7 +251,7 @@ class FreeRepo private constructor(private val ctx: Context) {
     private fun load(): List<FreeFilm> {
         val seed = runCatching {
             parse(JSONArray(ctx.assets.open("free_seed.json").bufferedReader().readText()), 0)
-        }.map { l -> l.filter { isTamilFullFilm(it.raw, it.channel, vetted = it.length.isNotEmpty()) } }.getOrDefault(emptyList())
+        }.map { l -> l.filter { filmLanguage(it.raw, it.channel, vetted = it.length.isNotEmpty()) != null } }.getOrDefault(emptyList())
         val saved = runCatching { parse(JSONArray(cache.readText()), 0) }.getOrDefault(emptyList())
         val ids = saved.map { it.id }.toSet()
         return sort(saved + seed.filter { it.id !in ids })
@@ -185,7 +261,7 @@ class FreeRepo private constructor(private val ctx: Context) {
     private fun sort(l: List<FreeFilm>) = l.sortedWith(compareByDescending<FreeFilm> { it.published }.thenByDescending { it.added })
         .distinctBy { it.channel + "/" + it.name.lowercase().filter(Char::isLetterOrDigit) }
 
-    /** Reads every channel's public feed and keeps any new full-length Tamil film. */
+    /** Reads every channel's public feed and keeps any new full-length Tamil or Malayalam film. */
     suspend fun refresh(): Int = lock.withLock {
         syncing.value = true
         error.value = null
@@ -198,7 +274,7 @@ class FreeRepo private constructor(private val ctx: Context) {
                 val xml = runCatching { fetch("https://www.youtube.com/feeds/videos.xml?channel_id=$cid") }.getOrNull()
                 if (xml == null) { failures++; continue }
                 for (e in parseFeed(xml)) {
-                    if (!isTamilFullFilm(e.second, name)) continue
+                    if (filmLanguage(e.second, name) == null) continue
                     val old = known[e.first]
                     if (old == null) added++
                     known[e.first] = runCatching {

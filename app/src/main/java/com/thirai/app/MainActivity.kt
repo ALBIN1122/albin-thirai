@@ -77,7 +77,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         val store = Store(applicationContext)
         FreeRepo.schedule(applicationContext)
-        setContent { FitText { MaterialTheme(colorScheme = Scheme) { App(store, intent.getIntExtra("tab", 0), intent.getStringExtra("film")); if (!CrashReport()) UpdatePrompt() } } }
+        setContent { FitText { MaterialTheme(colorScheme = Scheme) { App(store, intent.getIntExtra("tab", 0), intent.getStringExtra("film"), intent.getStringExtra("folder"), intent.getStringExtra("channel")); if (!CrashReport()) UpdatePrompt() } } }
     }
 }
 
@@ -99,7 +99,7 @@ private fun Modifier.focusCard(shape: RoundedCornerShape, onClick: () -> Unit): 
 }
 
 @Composable
-fun App(store: Store, startTab: Int = 0, startFilm: String? = null) {
+fun App(store: Store, startTab: Int = 0, startFilm: String? = null, startFolder: String? = null, startChannel: String? = null) {
     val tv = isTv(LocalContext.current)
     var open by rememberSaveable { mutableStateOf(startFilm) }
     var tab by rememberSaveable { mutableIntStateOf(startTab) }
@@ -122,7 +122,7 @@ fun App(store: Store, startTab: Int = 0, startFilm: String? = null) {
         }
 
         if (tab == 0) {
-            FreeScreen(repo, tv, gutter) {
+            FreeScreen(repo, tv, gutter, startFolder, startChannel) {
                 Header(tab, tv, store, repo, onTab = { tab = it }, onSurprise = {
                     repo.films.value.randomOrNull()?.let { play(ctx, it.id, it.name) }
                 })
@@ -242,7 +242,7 @@ private fun Logo(tv: Boolean, modifier: Modifier = Modifier) {
                 fontSize = big, lineHeight = big * 1.15f, fontWeight = FontWeight.Black, letterSpacing = if (narrow) 1.sp else 2.sp,
                 maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
             )
-            Text(if (narrow) "ஆல்பின் திரை" else "ஆல்பின் திரை  ·  Tamil films", color = Muted, fontSize = if (tv) 17.sp else 12.sp,
+            Text(if (narrow) "ஆல்பின் திரை" else "ஆல்பின் திரை  ·  Tamil & Malayalam", color = Muted, fontSize = if (tv) 17.sp else 12.sp,
                 letterSpacing = .5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
@@ -326,7 +326,7 @@ private fun Detail(m: Movie, store: Store, repo: FreeRepo, tv: Boolean, gutter: 
         .distinct().take(10)
 
     val ctx = LocalContext.current
-    val free = repo.films.value.firstOrNull { norm(it.name) == norm(m.title) }
+    val free = repo.films.value.firstOrNull { it.lang == Lang.TA && norm(it.name) == norm(m.title) }
     val info: @Composable ColumnScope.() -> Unit = {
         Text(m.tamil, color = Marigold, fontSize = if (tv) 26.sp else 22.sp, fontWeight = FontWeight.Bold)
         Text(m.title, fontSize = if (tv) 48.sp else 32.sp, fontWeight = FontWeight.Black, lineHeight = if (tv) 50.sp else 34.sp)

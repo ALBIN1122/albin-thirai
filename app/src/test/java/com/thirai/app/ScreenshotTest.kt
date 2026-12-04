@@ -19,10 +19,12 @@ import java.io.File
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w393dp-h851dp-port-xxhdpi")
 class ScreenshotTest {
-    private fun shot(name: String, tab: Int = 0, film: String? = null, fontScale: Float = 1f) {
+    private fun shot(name: String, tab: Int = 0, film: String? = null, fontScale: Float = 1f, folder: String? = null, channel: String? = null) {
         RuntimeEnvironment.setFontScale(fontScale)
         val i = Intent(RuntimeEnvironment.getApplication(), MainActivity::class.java).putExtra("tab", tab)
         if (film != null) i.putExtra("film", film)
+        if (folder != null) i.putExtra("folder", folder)
+        if (channel != null) i.putExtra("channel", channel)
         val a = Robolectric.buildActivity(MainActivity::class.java, i).setup().get()
         repeat(30) { shadowOf(Looper.getMainLooper()).idle() }
         val v = a.window.decorView
@@ -40,6 +42,17 @@ class ScreenshotTest {
     @Test @Config(qualifiers = "w851dp-h393dp-land-xxhdpi") fun landscape() = all("land")
     @Test @Config(qualifiers = "w600dp-h960dp-port-xhdpi") fun tablet7() = all("600")
     @Test @Config(qualifiers = "w800dp-h1280dp-port-xhdpi") fun tablet10() = all("800")
+
+    // Tall windows so the folders below the header are in the picture.
+    @Test @Config(qualifiers = "w360dp-h1500dp-port-xhdpi") fun folders() {
+        shot("folders-top", fontScale = 1.3f)
+        shot("folders-malayalam", folder = "ML", fontScale = 1.3f)
+        shot("folders-channel", folder = "ML", channel = "Saina Movies", fontScale = 1.3f)
+    }
+    @Test @Config(qualifiers = "w960dp-h1200dp-land-xhdpi") fun foldersWide() {
+        shot("folders-wide-top")
+        shot("folders-wide-tamil", folder = "TA")
+    }
 
     private fun all(tag: String) {
         shot("$tag-free", fontScale = 1.3f)
