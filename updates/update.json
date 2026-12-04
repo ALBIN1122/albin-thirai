@@ -1,5 +1,5 @@
 {
-  "version": "2.2",
-  "notes": "New Stretch screen mode in the player: tap the screen, then Screen: Fit / Fill / Stretch. Film cards now show just the film name.",
+  "version": "2.3",
+  "notes": "Release year filter: pick a decade, then a year. Over 2,700 more films: now about 5,800 Tamil and Malayalam films.",
   "apk": "https://raw.githubusercontent.com/ALBIN1122/albin-thirai/main/updates/AlbinThirai.apk"
 }

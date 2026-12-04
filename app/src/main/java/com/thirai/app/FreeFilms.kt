@@ -128,7 +128,9 @@ fun filmLanguage(title: String, channel: String, vetted: Boolean = false): Lang?
 fun isTamilFullFilm(title: String, channel: String, vetted: Boolean = false) = filmLanguage(title, channel, vetted) == Lang.TA
 
 private val TAMIL_CHARS = Regex("[\\u0B80-\\u0BFF\\u0D00-\\u0D7F]")
-private val GENERIC = Regex("(?i)^((super\\s*hit|new|latest|old|classic|malayalam|tamil|comedy|action|family|romantic|thriller|political|mass|movie|film|full|hd|4k|uhd|enhanced|remastered|entertainer|drama|crime|suspense|horror|evergreen|dubbed|blockbuster|mohanlal|mammootty|&|and)\\s*)+$")
+private val GENERIC = Regex("(?i)^((super\\s*hit|new|latest|old|classic|malayalam|tamil|comedy|action|family|romantic|thriller|political|mass|movie|film|full|hd|4k|uhd|enhanced|remastered|entertainer|drama|crime|suspense|horror|evergreen|dubbed|blockbuster|mohanlal|mammootty|war|devotional|mystery|adventure|fantasy|historical|musical|ultra|&|and)\\s*)+$")
+/** Tamil promo phrases such as "சூப்பர்ஹிட் திரைப்படம்" ("superhit film") that are never the film's name. */
+private val SCRIPT_PROMO = Regex("திரைப்படம்|சூப்பர்\\s*ஹிட்|சூப்பர்ஹிட்|ചിത്രം|സൂപ്പർ\\s*ഹിറ്റ്")
 private val PROMO = Regex("(?i)\\b(movie|film|watch free|tamil|malayalam|hd|4k|lyca|divo|kalaignar|sun nxt|uie|tentkotta|eros|saina|subtitles?|blockbuster|super ?hit)\\b|^\\(?\\d{4}\\)?$")
 
 /** Strips "Full Movie", "4K", "(2013)", "Super Hit Action Movie" and the like from a title part. */
@@ -142,6 +144,7 @@ private fun clean(s: String): String = s
     .replace(Regex("[\\p{So}\\uFE0F\\u200D]|\\p{Cs}"), "")
     .replace(Regex("(?i)\\[.*?\\]|\\(.*?\\)|\\{.*?\\}|\\b4k\\b|\\bhd\\b"), "")
     .trim(' ', '-', ':', '|', '–', ',')
+    .replace(Regex("(?i)(?<=\\S)\\s+(movie|film)$"), "")  // "Pithamagan Movie"
 
 /** Latin letters a Tamil or Malayalam initial is usually spelt with, so "காவலன்" matches "Kaavalan" but not "Vijay". */
 private val INITIALS = mapOf(
@@ -168,6 +171,7 @@ data class FreeFilm(
     val length: String,
     val published: Long, // 0 when unknown (films from the built-in starter list)
     val added: Long,
+    val knownYear: Int = 0, // release year from the film database when the title has none
 ) {
     private val parts = raw.split(Regex("\\s+[|–-]\\s+|\\s*\\|\\s*")).map { it.trim() }.filter { it.isNotEmpty() }
 
@@ -178,7 +182,7 @@ data class FreeFilm(
     // A name written only in Tamil or Malayalam script gives way to the English spelling right after it
     // (but not to a cast list); in "சிவகாசி Sivakasi" the script word is dropped. The script name is shown underneath.
     val name: String = run {
-        val l = parts.take(3).map(::clean).filter { it.length > 1 && !GENERIC.matches(it) }
+        val l = parts.take(3).map(::clean).filter { it.length > 1 && !GENERIC.matches(it) && !SCRIPT_PROMO.containsMatchIn(it) }
         val first = l.firstOrNull() ?: return@run raw.take(40)
         val latin = Regex("[A-Za-z]")
         when {
@@ -193,7 +197,8 @@ data class FreeFilm(
     val tamil: String? = (parts.drop(1).firstOrNull { TAMIL_CHARS.containsMatchIn(it) }
         ?: name.takeIf { TAMIL_CHARS.containsMatchIn(it) })?.let(::clean)?.takeIf { it.isNotEmpty() && it.length < 40 }
 
-    val year: Int? = YEAR.find(raw)?.value?.toInt()
+    /** Release year: from the title, else from the film database. */
+    val year: Int? = YEAR.find(raw)?.value?.toInt() ?: knownYear.takeIf { it > 0 }
 
     /** The rest of the title: usually cast, director and genre, minus promo words. */
     val credits: String = parts.drop(1)
@@ -203,7 +208,7 @@ data class FreeFilm(
     val thumb get() = "https://i.ytimg.com/vi/$id/hqdefault.jpg"
 
     fun toJson() = JSONObject().put("v", id).put("t", raw).put("c", channel).put("len", length)
-        .put("p", published).put("a", added)
+        .put("p", published).put("a", added).apply { if (knownYear > 0) put("y", knownYear) }
 }
 
 class FreeRepo private constructor(private val ctx: Context) {
@@ -244,7 +249,7 @@ class FreeRepo private constructor(private val ctx: Context) {
         runCatching {
             val o = a.getJSONObject(i)
             FreeFilm(o.getString("v"), o.getString("t"), o.getString("c"), o.optString("len"),
-                o.optLong("p"), o.optLong("a", now))
+                o.optLong("p"), o.optLong("a", now), o.optInt("y"))
         }.getOrNull()
     }
 
@@ -254,7 +259,10 @@ class FreeRepo private constructor(private val ctx: Context) {
         }.map { l -> l.filter { filmLanguage(it.raw, it.channel, vetted = it.length.isNotEmpty()) != null } }.getOrDefault(emptyList())
         val saved = runCatching { parse(JSONArray(cache.readText()), 0) }.getOrDefault(emptyList())
         val ids = saved.map { it.id }.toSet()
-        return sort(saved + seed.filter { it.id !in ids })
+        // Films saved by an older version have no database year: take it from the starter list.
+        val seedYears = seed.filter { it.knownYear > 0 }.associate { it.id to it.knownYear }
+        val upgraded = saved.map { f -> if (f.knownYear == 0 && f.id in seedYears) f.copy(knownYear = seedYears.getValue(f.id)) else f }
+        return sort(upgraded + seed.filter { it.id !in ids })
     }
 
     /** Newest first, and one card per film per channel (studios often upload the same film twice). */
@@ -278,7 +286,8 @@ class FreeRepo private constructor(private val ctx: Context) {
                     val old = known[e.first]
                     if (old == null) added++
                     known[e.first] = runCatching {
-                        FreeFilm(e.first, e.second, name, old?.length ?: "", e.third, old?.added ?: now)
+                        val f = FreeFilm(e.first, e.second, name, old?.length ?: "", e.third, old?.added ?: now, old?.knownYear ?: 0)
+                        if (f.year != null) f else FilmYears.find(ctx, f)?.let { f.copy(knownYear = it) } ?: f
                     }.getOrNull() ?: continue
                 }
             }
@@ -330,6 +339,43 @@ class FreeRepo private constructor(private val ctx: Context) {
                 .build()
             runCatching { WorkManager.getInstance(ctx).enqueueUniquePeriodicWork("free-films", ExistingPeriodicWorkPolicy.KEEP, req) }
         }
+    }
+}
+
+/**
+ * Release years of Tamil and Malayalam films (from Wikidata), keyed by name, for films whose YouTube
+ * title has no year. Only names that belong to a single film are listed, so a match is never a guess
+ * between remakes. Loaded only when new films arrive.
+ */
+object FilmYears {
+    @Volatile private var index: JSONObject? = null
+
+    private fun index(ctx: Context): JSONObject = index ?: synchronized(this) {
+        index ?: runCatching { JSONObject(ctx.assets.open("film_years.json").bufferedReader().readText()) }
+            .getOrDefault(JSONObject()).also { index = it }
+    }
+
+    fun find(ctx: Context, f: FreeFilm): Int? = find(index(ctx), f)
+
+    fun find(index: JSONObject, f: FreeFilm): Int? {
+        if (Regex("(?i)\\bdubbed\\b").containsMatchIn(f.raw)) return null  // the year would be the original film's
+        val names = index.optJSONObject(f.lang.name) ?: return null
+        for (n in listOfNotNull(f.name, f.tamil)) {
+            for (k in listOf("n" + norm(n), "p" + sound(n))) {
+                if (k.length >= 4 && names.has(k)) return names.getInt(k)
+            }
+        }
+        return null
+    }
+
+    private fun norm(s: String) = s.lowercase().filter { it.isLetterOrDigit() }
+
+    /** Spelling-tolerant key: "Kaadhal" and "Kadhal", "Thiruda" and "Tiruda" meet. */
+    fun sound(s: String): String {
+        var k = s.lowercase().replace(Regex("\\(.*?\\)"), "").filter { it.isLetter() }
+        for ((a, b) in listOf("ee" to "i", "oo" to "u", "th" to "t", "dh" to "d", "zh" to "l", "sh" to "s", "ch" to "c",
+            "kh" to "k", "ph" to "p", "bh" to "b", "gh" to "g", "w" to "v", "z" to "l", "y" to "i", "j" to "g")) k = k.replace(a, b)
+        return k.replace(Regex("(.)\\1+"), "$1")
     }
 }
 

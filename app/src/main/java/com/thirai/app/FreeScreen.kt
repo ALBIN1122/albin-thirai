@@ -60,9 +60,16 @@ fun FreeScreen(
 
     val now = System.currentTimeMillis()
     val all = repo.films.value
+    // Release-year filter: a decade, then optionally one year in it.
+    var decade by rememberSaveable { mutableStateOf<Int?>(null) }
+    var year by rememberSaveable { mutableStateOf<Int?>(null) }
     val inFolder = all.filter { f -> (lang == null || f.lang == lang) && (channel == null || f.channel == channel) }
-    val searching = query.isNotBlank()
-    val list = if (searching) inFolder.filter { it.raw.contains(query.trim(), ignoreCase = true) } else inFolder
+    val dated = inFolder.filter { decade == null || (it.year != null && it.year / 10 * 10 == decade) }
+        .filter { year == null || it.year == year }
+    val filtering = query.isNotBlank() || decade != null
+    val searching = filtering
+    val list = (if (query.isNotBlank()) dated.filter { it.raw.contains(query.trim(), ignoreCase = true) } else dated)
+        .let { l -> if (decade != null) l.sortedWith(compareBy<FreeFilm> { it.year }.thenBy { it.name }) else l }
     val fresh = all.count { it.published > now - WEEK }
     val big = if (tv) 22.sp else 18.sp
 
@@ -98,6 +105,9 @@ fun FreeScreen(
                         else "Search film, actor, director") },
                     modifier = if (tv) Modifier.widthIn(max = 560.dp).fillMaxWidth() else Modifier.fillMaxWidth(),
                 )
+                YearFilter(inFolder, decade, year, tv,
+                    onDecade = { d -> decade = if (decade == d) null else d; year = null },
+                    onYear = { y -> year = if (year == y) null else y })
                 if (lang != null) Crumbs(lang, channel, tv, onTop = { channel = null; langName = null }, onLang = { channel = null })
             }
         }
@@ -142,6 +152,8 @@ fun FreeScreen(
         }
         item(span = { GridItemSpan(maxLineSpan) }) {
             Text(when {
+                decade != null -> (if (year != null) "$year" else "${decade}s") + " · ${list.size} films" +
+                    (if (query.isNotBlank()) " found" else "")
                 searching -> "${list.size} found"
                 channel != null -> "$channel · ${list.size} films"
                 lang != null -> "All ${lang.label} films"
@@ -157,6 +169,30 @@ fun FreeScreen(
             Text("Films play right here in Albin Thirai through YouTube's official player, from the rights-holder's own upload, free with ads. " +
                 "Albin Thirai follows only official channels, so new uploads appear here by themselves.",
                 color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 16.dp))
+        }
+    }
+}
+
+/** Decade chips (only decades that have films), then the years of the chosen decade. */
+@Composable
+private fun YearFilter(
+    films: List<FreeFilm>, decade: Int?, year: Int?, tv: Boolean, onDecade: (Int) -> Unit, onYear: (Int) -> Unit,
+) {
+    val years = films.mapNotNull { it.year }.groupingBy { it }.eachCount()
+    val decades = years.keys.map { it / 10 * 10 }.distinct().sortedDescending()
+    if (decades.isEmpty()) return
+    val chip = FilterChipDefaults.filterChipColors(selectedContainerColor = Marigold, selectedLabelColor = Color(0xFF2A1700))
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("Release year", color = Muted, fontSize = 13.sp)
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(decades) { d ->
+                FilterChip(decade == d, { onDecade(d) }, { Text("${d}s", maxLines = 1) }, colors = chip)
+            }
+        }
+        if (decade != null) LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(years.keys.filter { it / 10 * 10 == decade }.sortedDescending()) { y ->
+                FilterChip(year == y, { onYear(y) }, { Text("$y (${years[y]})", maxLines = 1) }, colors = chip)
+            }
         }
     }
 }
