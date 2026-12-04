@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -11,17 +13,22 @@ android {
         applicationId = "com.thirai.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 6
-        versionName = "1.5"
+        versionCode = 7
+        versionName = "1.6"
     }
     signingConfigs {
-        // The key every Albin Thirai release is signed with. Android only installs an update
-        // over the app if it carries the same key, so keep keystore/albin-thirai.jks safe.
+        // The key every Albin Thirai release is signed with: keystore/keystore.properties and the
+        // .jks file it names. Neither is committed. Android only installs an update over the app
+        // if it carries the same key, so keep both files safe.
         create("albin") {
-            storeFile = rootProject.file("keystore/albin-thirai.jks")
-            storePassword = "android"
-            keyAlias = "androiddebugkey"
-            keyPassword = "android"
+            val f = rootProject.file("keystore/keystore.properties")
+            if (f.exists()) {
+                val p = Properties().apply { f.inputStream().use { load(it) } }
+                storeFile = rootProject.file("keystore/" + p.getProperty("storeFile"))
+                storePassword = p.getProperty("storePassword")
+                keyAlias = p.getProperty("keyAlias")
+                keyPassword = p.getProperty("keyPassword")
+            }
         }
     }
     buildTypes {

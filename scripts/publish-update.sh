@@ -4,7 +4,7 @@
 # Raise versionCode and versionName in app/build.gradle.kts first.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-[ -f keystore/albin-thirai.jks ] || { echo "keystore/albin-thirai.jks is missing: every update must be signed with the same key." >&2; exit 1; }
+[ -f keystore/keystore.properties ] || { echo "keystore/keystore.properties and its .jks are missing: every update must be signed with the same key." >&2; exit 1; }
 notes="${1:?Give the release notes as the first argument}"
 version=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts)
 gradle_cmd=$([ -x ./gradlew ] && echo ./gradlew || echo gradle)

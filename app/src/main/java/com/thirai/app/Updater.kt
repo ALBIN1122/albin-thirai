@@ -3,8 +3,6 @@ package com.thirai.app
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
-import android.provider.Settings
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -12,7 +10,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -20,19 +17,15 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -93,92 +86,44 @@ object Updater {
         return false
     }
 
-    suspend fun download(ctx: Context, u: Update, onProgress: (Float) -> Unit): File = withContext(Dispatchers.IO) {
-        val dir = File(ctx.cacheDir, "updates").apply { mkdirs(); listFiles()?.forEach { it.delete() } }
-        val out = File(dir, "AlbinThirai-${u.version}.apk")
-        val c = URL(u.apkUrl).openConnection() as HttpURLConnection
-        c.instanceFollowRedirects = true
-        c.connectTimeout = 15_000; c.readTimeout = 30_000
-        c.setRequestProperty("User-Agent", "AlbinThirai/${BuildConfig.VERSION_NAME}")
-        val total = c.contentLengthLong
-        c.inputStream.use { input ->
-            out.outputStream().use { o ->
-                val buf = ByteArray(64 * 1024)
-                var done = 0L
-                while (true) {
-                    val n = input.read(buf); if (n < 0) break
-                    o.write(buf, 0, n); done += n
-                    if (total > 0) onProgress(done.toFloat() / total)
-                }
-            }
-        }
-        out
-    }
-
-    /** True if Android lets this app install updates; otherwise opens the setting that allows it. */
-    fun canInstall(ctx: Context): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || ctx.packageManager.canRequestPackageInstalls()) return true
-        runCatching {
-            ctx.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}"))
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        }
-        return false
-    }
-
-    fun install(ctx: Context, apk: File) {
-        val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.updates", apk)
-        ctx.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
-    }
+    /** Hands the APK link to the browser; Android's own installer takes it from there. */
+    fun openDownload(ctx: Context, u: Update): Boolean = runCatching {
+        ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u.apkUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }.isSuccess
 }
 
 /** Checks once each time the app opens and shows the "Update available" popup when there is one. */
 @Composable
 fun UpdatePrompt() {
     val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
     var update by remember { mutableStateOf<Update?>(null) }
-    var progress by remember { mutableStateOf<Float?>(null) }
-    var file by remember { mutableStateOf<File?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var noBrowser by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { update = Updater.check() }
 
     val u = update ?: return
-    fun installNow(f: File) { if (Updater.canInstall(ctx)) Updater.install(ctx, f) }
-
     AlertDialog(
-        onDismissRequest = { if (progress == null) update = null },
+        onDismissRequest = { update = null },
         title = { Text("Update available", fontWeight = FontWeight.Bold) },
         text = {
-            Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
+            Column(Modifier.heightIn(max = 340.dp).verticalScroll(rememberScrollState())) {
                 Text("Albin Thirai ${u.version} is ready. You have ${BuildConfig.VERSION_NAME}.")
                 if (u.notes.isNotEmpty()) {
                     Text("What's new", fontWeight = FontWeight.Bold, modifier = Modifier.fillMaxWidth().heightIn(min = 32.dp))
                     Text(u.notes, fontSize = 14.sp)
                 }
-                progress?.let {
-                    Text(if (file != null) "Downloaded." else "Downloading… ${(it * 100).toInt()}%",
-                        modifier = Modifier.heightIn(min = 32.dp))
-                    LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth())
-                }
-                error?.let { Text(it, modifier = Modifier.heightIn(min = 32.dp)) }
-                if (file != null) Text("If Android asks, allow Albin Thirai to install apps, then press Install.",
-                    fontSize = 13.sp, modifier = Modifier.heightIn(min = 32.dp))
+                Text(
+                    if (noBrowser) "This device has no web browser. Install the free Downloader app, enter this address, then install:"
+                    else "Update now downloads the new version. Open it when the download finishes and press Update.",
+                    fontSize = 13.sp, modifier = Modifier.heightIn(min = 32.dp).fillMaxWidth(),
+                )
+                if (noBrowser) Text(u.apkUrl, fontSize = 13.sp, fontWeight = FontWeight.Bold)
             }
         },
         confirmButton = {
-            Button(enabled = progress == null || file != null, onClick = {
-                file?.let { installNow(it); return@Button }
-                error = null; progress = 0f
-                scope.launch {
-                    runCatching { Updater.download(ctx, u) { p -> progress = p } }
-                        .onSuccess { file = it; progress = 1f; installNow(it) }
-                        .onFailure { progress = null; error = "Download failed. Check the connection and try again." }
-                }
-            }) { Text(if (file != null) "Install" else "Update now") }
+            Button(onClick = { if (Updater.openDownload(ctx, u)) update = null else noBrowser = true }) {
+                Text("Update now")
+            }
         },
-        dismissButton = {
-            if (progress == null || file != null) TextButton(onClick = { update = null }) { Text("Later") }
-        },
+        dismissButton = { TextButton(onClick = { update = null }) { Text("Later") } },
     )
 }
