@@ -97,7 +97,7 @@ private fun clean(s: String): String = s
     .replace(Regex("(?i)^.*?\\b(super\\s*hit|blockbuster)\\b.*?\\bmovie\\b"), "")
     .replace(Regex("(?i)(\\btamil\\s+)?\\b(full|complete)\\b.*$"), "")
     .replace(Regex("[\\p{So}\\uFE0F\\u200D]|\\p{Cs}"), "")
-    .replace(Regex("(?i)\\[.*?]|\\(.*?\\)|\\{.*?}|\\b4k\\b|\\bhd\\b"), "")
+    .replace(Regex("(?i)\\[.*?\\]|\\(.*?\\)|\\{.*?\\}|\\b4k\\b|\\bhd\\b"), "")
     .trim(' ', '-', ':', '|', '–', ',')
 
 private val YEAR = Regex("\\b(19[4-9]\\d|20[0-3]\\d)\\b")
@@ -163,10 +163,13 @@ class FreeRepo private constructor(private val ctx: Context) {
         }
     }
 
-    private fun parse(a: JSONArray, now: Long) = (0 until a.length()).map { i ->
-        val o = a.getJSONObject(i)
-        FreeFilm(o.getString("v"), o.getString("t"), o.getString("c"), o.optString("len"),
-            o.optLong("p"), o.optLong("a", now))
+    // One odd entry is skipped rather than losing the whole list.
+    private fun parse(a: JSONArray, now: Long) = (0 until a.length()).mapNotNull { i ->
+        runCatching {
+            val o = a.getJSONObject(i)
+            FreeFilm(o.getString("v"), o.getString("t"), o.getString("c"), o.optString("len"),
+                o.optLong("p"), o.optLong("a", now))
+        }.getOrNull()
     }
 
     private fun load(): List<FreeFilm> {
@@ -198,7 +201,9 @@ class FreeRepo private constructor(private val ctx: Context) {
                     if (!isTamilFullFilm(e.second, name)) continue
                     val old = known[e.first]
                     if (old == null) added++
-                    known[e.first] = FreeFilm(e.first, e.second, name, old?.length ?: "", e.third, old?.added ?: now)
+                    known[e.first] = runCatching {
+                        FreeFilm(e.first, e.second, name, old?.length ?: "", e.third, old?.added ?: now)
+                    }.getOrNull() ?: continue
                 }
             }
         }
@@ -247,7 +252,7 @@ class FreeRepo private constructor(private val ctx: Context) {
             val req = PeriodicWorkRequestBuilder<SyncWorker>(12, TimeUnit.HOURS)
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                 .build()
-            WorkManager.getInstance(ctx).enqueueUniquePeriodicWork("free-films", ExistingPeriodicWorkPolicy.KEEP, req)
+            runCatching { WorkManager.getInstance(ctx).enqueueUniquePeriodicWork("free-films", ExistingPeriodicWorkPolicy.KEEP, req) }
         }
     }
 }

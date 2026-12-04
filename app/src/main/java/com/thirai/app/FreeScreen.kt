@@ -78,7 +78,7 @@ fun FreeScreen(repo: FreeRepo, tv: Boolean, gutter: androidx.compose.ui.unit.Dp,
                     Text(status, color = if (repo.error.value != null) Marigold else Muted, fontSize = 13.sp,
                         modifier = Modifier.weight(1f))
                     if (repo.syncing.value) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                    else TextButton(onClick = { scope.launch { repo.refresh() } }) { Text("Check now") }
+                    else TextButton(onClick = { scope.launch { runCatching { repo.refresh() } } }) { Text("Check now") }
                 }
                 OutlinedTextField(
                     value = query, onValueChange = { query = it }, singleLine = true,

@@ -1,5 +1,5 @@
 {
-  "version": "1.6",
-  "notes": "- Fixed: Google Play Protect blocked the app. Albin Thirai no longer asks for permission to install apps, and it now has its own signing key.\n- Update now downloads new versions through your browser; Android's installer does the rest.",
+  "version": "1.7",
+  "notes": "- Fixed: the app closed as soon as it opened on some phones (a title-cleanup rule that Android rejects).\n- Fixed: the Watch free list now loads all 1,700+ films straight away.\n- If the app ever closes unexpectedly, it now shows the details next time so they can be sent to the developer.",
   "apk": "https://raw.githubusercontent.com/ALBIN1122/albin-thirai/main/updates/AlbinThirai.apk"
 }

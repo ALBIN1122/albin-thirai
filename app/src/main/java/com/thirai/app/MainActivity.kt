@@ -65,10 +65,11 @@ private val Scheme = darkColorScheme(
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        CrashLog.install(applicationContext)
         enableEdgeToEdge()
         val store = Store(applicationContext)
         FreeRepo.schedule(applicationContext)
-        setContent { MaterialTheme(colorScheme = Scheme) { App(store); UpdatePrompt() } }
+        setContent { MaterialTheme(colorScheme = Scheme) { App(store); if (!CrashReport()) UpdatePrompt() } }
     }
 }
 
@@ -101,7 +102,7 @@ fun App(store: Store) {
     val ctx = LocalContext.current
     val repo = remember { FreeRepo.get(ctx) }
     LaunchedEffect(Unit) {
-        if (System.currentTimeMillis() - repo.lastSync.longValue > 3 * 3600_000L) repo.refresh()
+        if (System.currentTimeMillis() - repo.lastSync.longValue > 3 * 3600_000L) runCatching { repo.refresh() }
     }
 
     Surface(Modifier.fillMaxSize(), color = Ground) {

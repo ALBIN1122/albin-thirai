@@ -13,8 +13,8 @@ android {
         applicationId = "com.thirai.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 7
-        versionName = "1.6"
+        versionCode = 8
+        versionName = "1.7"
     }
     signingConfigs {
         // The key every Albin Thirai release is signed with: keystore/keystore.properties and the
@@ -44,6 +44,16 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true; buildConfig = true }
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+        // Optional: point at a folder of pre-downloaded Robolectric Android jars (offline runs).
+        unitTests.all { t ->
+            System.getenv("ROBOLECTRIC_DEPS_DIR")?.let {
+                t.systemProperty("robolectric.offline", "true")
+                t.systemProperty("robolectric.dependency.dir", it)
+            }
+        }
+    }
 }
 
 dependencies {
@@ -58,4 +68,6 @@ dependencies {
     implementation("io.coil-kt:coil-compose:2.7.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
+    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation("androidx.test:core:1.6.1")
 }
