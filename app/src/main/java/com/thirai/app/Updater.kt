@@ -36,7 +36,11 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 
-/** New versions are published as GitHub releases: tag "v1.5", with AlbinThirai.apk attached. */
+/**
+ * New versions are published in the albin-thirai repository: updates/update.json names the latest
+ * version and its APK. A GitHub release (tag "v1.6" with the APK attached) also works, as a fallback.
+ */
+private const val MANIFEST = "https://raw.githubusercontent.com/ALBIN1122/albin-thirai/main/updates/update.json"
 private const val RELEASES = "https://api.github.com/repos/ALBIN1122/albin-thirai/releases/latest"
 
 data class Update(val version: String, val notes: String, val apkUrl: String)
@@ -44,6 +48,26 @@ data class Update(val version: String, val notes: String, val apkUrl: String)
 object Updater {
     /** Returns the newest release if it is newer than this app, or null. Never throws. */
     suspend fun check(): Update? = withContext(Dispatchers.IO) {
+        fromManifest() ?: fromReleases()
+    }
+
+    private fun get(url: String): String? {
+        val c = URL(url).openConnection() as HttpURLConnection
+        c.connectTimeout = 10_000; c.readTimeout = 15_000
+        c.useCaches = false
+        c.setRequestProperty("Cache-Control", "no-cache")
+        c.setRequestProperty("User-Agent", "AlbinThirai/${BuildConfig.VERSION_NAME}")
+        return try { if (c.responseCode == 200) c.inputStream.bufferedReader().readText() else null } finally { c.disconnect() }
+    }
+
+    private fun fromManifest(): Update? = runCatching {
+        val o = JSONObject(get(MANIFEST) ?: return null)
+        val version = o.getString("version")
+        if (!isNewer(version, BuildConfig.VERSION_NAME)) return null
+        Update(version, o.optString("notes").trim(), o.getString("apk"))
+    }.getOrNull()
+
+    private fun fromReleases(): Update? =
         runCatching {
             val c = URL(RELEASES).openConnection() as HttpURLConnection
             c.connectTimeout = 10_000; c.readTimeout = 15_000
@@ -58,7 +82,6 @@ object Updater {
                 .firstOrNull { it.getString("name").endsWith(".apk") } ?: return@runCatching null
             Update(version, o.optString("body").trim(), apk.getString("browser_download_url"))
         }.getOrNull()
-    }
 
     fun isNewer(remote: String, local: String): Boolean {
         val r = remote.split('.').map { it.filter(Char::isDigit).toIntOrNull() ?: 0 }

@@ -6,3 +6,5 @@ local.properties
 keystore/
 *.apk
 logo-preview.png
+!updates/*.apk
+.kotlin/
