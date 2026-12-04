@@ -31,6 +31,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -77,7 +78,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         val store = Store(applicationContext)
         FreeRepo.schedule(applicationContext)
-        setContent { FitText { MaterialTheme(colorScheme = Scheme) { App(store, intent.getIntExtra("tab", 0), intent.getStringExtra("film"), intent.getStringExtra("folder"), intent.getStringExtra("channel")); if (!CrashReport()) UpdatePrompt() } } }
+        setContent { FitText { MaterialTheme(colorScheme = Scheme) { App(store, intent.getIntExtra("tab", 0), intent.getStringExtra("film"), intent.getStringExtra("folder"), intent.getIntExtra("year", -1).takeIf { it >= 0 }); if (!CrashReport()) UpdatePrompt() } } }
     }
 }
 
@@ -99,7 +100,7 @@ private fun Modifier.focusCard(shape: RoundedCornerShape, onClick: () -> Unit): 
 }
 
 @Composable
-fun App(store: Store, startTab: Int = 0, startFilm: String? = null, startFolder: String? = null, startChannel: String? = null) {
+fun App(store: Store, startTab: Int = 0, startFilm: String? = null, startFolder: String? = null, startYear: Int? = null) {
     val tv = isTv(LocalContext.current)
     var open by rememberSaveable { mutableStateOf(startFilm) }
     var tab by rememberSaveable { mutableIntStateOf(startTab) }
@@ -109,8 +110,13 @@ fun App(store: Store, startTab: Int = 0, startFilm: String? = null, startFolder:
     val gutter = if (tv) 48.dp else 16.dp
     val ctx = LocalContext.current
     val repo = remember { FreeRepo.get(ctx) }
-    LaunchedEffect(Unit) {
-        if (System.currentTimeMillis() - repo.lastSync.longValue > 3 * 3600_000L) runCatching { repo.refresh() }
+    // New films: checked when the app opens or comes back to the screen, at most once an hour,
+    // on top of the background check every 6 hours.
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle) {
+        lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+            if (System.currentTimeMillis() - repo.lastSync.longValue > 3600_000L) runCatching { repo.refresh() }
+        }
     }
 
     Surface(Modifier.fillMaxSize(), color = Ground) {
@@ -122,7 +128,7 @@ fun App(store: Store, startTab: Int = 0, startFilm: String? = null, startFolder:
         }
 
         if (tab == 0) {
-            FreeScreen(repo, tv, gutter, startFolder, startChannel) {
+            FreeScreen(repo, tv, gutter, startFolder, startYear) {
                 Header(tab, tv, store, repo, onTab = { tab = it }, onSurprise = {
                     repo.films.value.randomOrNull()?.let { play(ctx, it.id, it.name) }
                 })
@@ -187,7 +193,7 @@ fun App(store: Store, startTab: Int = 0, startFilm: String? = null, startFolder:
             }
             items(list, key = { it.id }) { m -> Card(m, store, tv) { open = m.id } }
             item(span = { GridItemSpan(maxLineSpan) }) {
-                Text("Posters are generated artwork. Films marked “Watch free” play on their official YouTube channel.",
+                Text("Posters are generated artwork. Films marked “Watch free” play free inside the app.",
                     color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 16.dp))
             }
         }
@@ -338,7 +344,7 @@ private fun Detail(m: Movie, store: Store, repo: FreeRepo, tv: Boolean, gutter: 
         if (free != null) {
             Button(onClick = { play(ctx, free.id, m.title) }, modifier = Modifier.padding(bottom = 10.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Crimson, contentColor = Jasmine)) {
-                Text("▶  Watch free · ${free.channel}")
+                Text("▶  Watch free")
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {

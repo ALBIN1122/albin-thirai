@@ -47,29 +47,23 @@ private const val WEEK = 7 * 24 * 3600_000L
 @Composable
 fun FreeScreen(
     repo: FreeRepo, tv: Boolean, gutter: androidx.compose.ui.unit.Dp,
-    startFolder: String? = null, startChannel: String? = null, header: @Composable () -> Unit,
+    startFolder: String? = null, startYear: Int? = null, header: @Composable () -> Unit,
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var query by rememberSaveable { mutableStateOf("") }
-    // The open folder: nothing (top level), a language, or a channel inside a language.
+    // The open folder: nothing (top level), a language, or a release year inside a language (0 = year not known).
     var langName by rememberSaveable { mutableStateOf(startFolder?.takeIf { f -> Lang.entries.any { it.name == f } }) }
-    var channel by rememberSaveable { mutableStateOf(startChannel?.takeIf { langName != null }) }
+    var yearOpen by rememberSaveable { mutableStateOf(startYear?.takeIf { langName != null }) }
     val lang = langName?.let { Lang.valueOf(it) }
-    BackHandler(enabled = lang != null) { if (channel != null) channel = null else langName = null }
+    BackHandler(enabled = lang != null) { if (yearOpen != null) yearOpen = null else langName = null }
 
     val now = System.currentTimeMillis()
     val all = repo.films.value
-    // Release-year filter: a decade, then optionally one year in it.
-    var decade by rememberSaveable { mutableStateOf<Int?>(null) }
-    var year by rememberSaveable { mutableStateOf<Int?>(null) }
-    val inFolder = all.filter { f -> (lang == null || f.lang == lang) && (channel == null || f.channel == channel) }
-    val dated = inFolder.filter { decade == null || (it.year != null && it.year / 10 * 10 == decade) }
-        .filter { year == null || it.year == year }
-    val filtering = query.isNotBlank() || decade != null
-    val searching = filtering
-    val list = (if (query.isNotBlank()) dated.filter { it.raw.contains(query.trim(), ignoreCase = true) } else dated)
-        .let { l -> if (decade != null) l.sortedWith(compareBy<FreeFilm> { it.year }.thenBy { it.name }) else l }
+    val inFolder = all.filter { f -> (lang == null || f.lang == lang) && (yearOpen == null || (f.year ?: 0) == yearOpen) }
+    val searching = query.isNotBlank()
+    val list = (if (searching) inFolder.filter { it.raw.contains(query.trim(), ignoreCase = true) } else inFolder)
+        .let { l -> if (yearOpen != null) l.sortedBy { it.name.lowercase() } else l }
     val fresh = all.count { it.published > now - WEEK }
     val big = if (tv) 22.sp else 18.sp
 
@@ -84,11 +78,11 @@ fun FreeScreen(
         item(span = { GridItemSpan(maxLineSpan) }) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Free full films", fontSize = if (tv) 30.sp else 24.sp, fontWeight = FontWeight.Black)
-                Text("${all.size} Tamil and Malayalam films from ${CHANNELS.size} official channels" +
+                Text("${all.size} Tamil and Malayalam films" +
                     if (fresh > 0) " · $fresh new this week" else "", color = Muted)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     val status = when {
-                        repo.syncing.value -> "Checking channels for new films…"
+                        repo.syncing.value -> "Checking for new films…"
                         repo.error.value != null -> repo.error.value!!
                         repo.lastSync.longValue > 0 -> "Updated ${ago(now - repo.lastSync.longValue)}. New films are added automatically."
                         else -> "New films are added automatically."
@@ -101,14 +95,14 @@ fun FreeScreen(
                 OutlinedTextField(
                     value = query, onValueChange = { query = it }, singleLine = true,
                     leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                    placeholder = { Text(if (channel != null) "Search $channel" else if (lang != null) "Search ${lang.label} films"
-                        else "Search film, actor, director") },
+                    placeholder = { Text(when {
+                        yearOpen != null && yearOpen != 0 -> "Search $yearOpen ${lang?.label ?: ""} films"
+                        lang != null -> "Search ${lang.label} films"
+                        else -> "Search film, actor, director"
+                    }) },
                     modifier = if (tv) Modifier.widthIn(max = 560.dp).fillMaxWidth() else Modifier.fillMaxWidth(),
                 )
-                YearFilter(inFolder, decade, year, tv,
-                    onDecade = { d -> decade = if (decade == d) null else d; year = null },
-                    onYear = { y -> year = if (year == y) null else y })
-                if (lang != null) Crumbs(lang, channel, tv, onTop = { channel = null; langName = null }, onLang = { channel = null })
+                if (lang != null) Crumbs(lang, yearOpen, tv, onTop = { yearOpen = null; langName = null }, onLang = { yearOpen = null })
             }
         }
 
@@ -120,25 +114,37 @@ fun FreeScreen(
             items(Lang.entries.toList(), key = { "lang" + it.name }) { l ->
                 val films = all.filter { it.lang == l }
                 FolderCard(l.native, l.label, "${films.size} films", films.take(4).map { it.thumb }, tv, script = true) {
-                    langName = l.name; channel = null
+                    langName = l.name; yearOpen = null
                 }
             }
         }
 
-        // Inside a language: one folder per channel, biggest first.
-        if (lang != null && channel == null && !searching) {
-            val byChannel = inFolder.groupBy { it.channel }.toList().sortedByDescending { it.second.size }
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                Text("${lang.label} channels", fontSize = big, fontWeight = FontWeight.Bold)
+        // Inside a language: one folder per release year, newest first, under decade headings.
+        if (lang != null && yearOpen == null && !searching) {
+            val byYear = inFolder.groupBy { it.year ?: 0 }
+            val decades = byYear.keys.filter { it > 0 }.groupBy { it / 10 * 10 }.toSortedMap(compareByDescending { it })
+            for ((decade, years) in decades) {
+                item(span = { GridItemSpan(maxLineSpan) }, key = "dec$decade") {
+                    Text("${decade}s", fontSize = big, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp))
+                }
+                items(years.sortedDescending(), key = { "y$it" }) { y ->
+                    val films = byYear.getValue(y)
+                    FolderCard("$y", "", "${films.size} films", films.take(4).map { it.thumb }, tv, script = false) { yearOpen = y }
+                }
             }
-            items(byChannel, key = { "ch" + it.first }) { (c, films) ->
-                FolderCard(c.take(1), c, "${films.size} films", films.take(4).map { it.thumb }, tv, script = false) { channel = c }
+            byYear[0]?.let { films ->
+                item(span = { GridItemSpan(maxLineSpan) }, key = "decUnknown") {
+                    Text("Other films", fontSize = big, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp))
+                }
+                item(key = "y0") {
+                    FolderCard("?", "Year not known", "${films.size} films", films.take(4).map { it.thumb }, tv, script = false) { yearOpen = 0 }
+                }
             }
         }
 
         val byId = all.associateBy { it.id }
         val resume = repo.recent.value.mapNotNull { byId[it] }.filter { lang == null || it.lang == lang }
-        if (resume.isNotEmpty() && !searching && channel == null) item(span = { GridItemSpan(maxLineSpan) }) {
+        if (resume.isNotEmpty() && !searching && yearOpen == null) item(span = { GridItemSpan(maxLineSpan) }) {
             Column {
                 Text("Continue watching", fontSize = big, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp, bottom = 10.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(if (tv) 20.dp else 12.dp),
@@ -150,70 +156,46 @@ fun FreeScreen(
                 }
             }
         }
-        item(span = { GridItemSpan(maxLineSpan) }) {
+        // Inside a language the year folders are the list; films show once a year is open, or when searching.
+        val showFilms = lang == null || yearOpen != null || searching
+        if (showFilms) item(span = { GridItemSpan(maxLineSpan) }) {
             Text(when {
-                decade != null -> (if (year != null) "$year" else "${decade}s") + " · ${list.size} films" +
-                    (if (query.isNotBlank()) " found" else "")
                 searching -> "${list.size} found"
-                channel != null -> "$channel · ${list.size} films"
-                lang != null -> "All ${lang.label} films"
+                yearOpen == 0 -> "Year not known · ${list.size} films"
+                yearOpen != null -> "$yearOpen · ${list.size} films"
                 else -> "Latest films"
             }, fontSize = big, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
         }
-        if (list.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
+        if (showFilms && list.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
             Text("No free films match. Try another spelling or folder.", color = Muted,
                 modifier = Modifier.padding(vertical = 24.dp))
         }
-        items(list, key = { it.id }) { f -> FreeCard(f, tv, isNew = f.published > now - WEEK) { play(ctx, f.id, f.name) } }
+        if (showFilms) items(list, key = { it.id }) { f -> FreeCard(f, tv, isNew = f.published > now - WEEK) { play(ctx, f.id, f.name) } }
         item(span = { GridItemSpan(maxLineSpan) }) {
             Text("Films play right here in Albin Thirai through YouTube's official player, from the rights-holder's own upload, free with ads. " +
-                "Albin Thirai follows only official channels, so new uploads appear here by themselves.",
+                "Albin Thirai follows only official studio channels, so new films appear here by themselves.",
                 color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 16.dp))
         }
     }
 }
 
-/** Decade chips (only decades that have films), then the years of the chosen decade. */
-@Composable
-private fun YearFilter(
-    films: List<FreeFilm>, decade: Int?, year: Int?, tv: Boolean, onDecade: (Int) -> Unit, onYear: (Int) -> Unit,
-) {
-    val years = films.mapNotNull { it.year }.groupingBy { it }.eachCount()
-    val decades = years.keys.map { it / 10 * 10 }.distinct().sortedDescending()
-    if (decades.isEmpty()) return
-    val chip = FilterChipDefaults.filterChipColors(selectedContainerColor = Marigold, selectedLabelColor = Color(0xFF2A1700))
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text("Release year", color = Muted, fontSize = 13.sp)
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(decades) { d ->
-                FilterChip(decade == d, { onDecade(d) }, { Text("${d}s", maxLines = 1) }, colors = chip)
-            }
-        }
-        if (decade != null) LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(years.keys.filter { it / 10 * 10 == decade }.sortedDescending()) { y ->
-                FilterChip(year == y, { onYear(y) }, { Text("$y (${years[y]})", maxLines = 1) }, colors = chip)
-            }
-        }
-    }
-}
-
-/** "‹ Back   Folders › Malayalam › Saina Movies" */
+/** "‹ Back   Folders › Malayalam › 1985" */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Crumbs(lang: Lang, channel: String?, tv: Boolean, onTop: () -> Unit, onLang: () -> Unit) {
+private fun Crumbs(lang: Lang, year: Int?, tv: Boolean, onTop: () -> Unit, onLang: () -> Unit) {
     FlowRow(verticalArrangement = Arrangement.Center) {
-        OutlinedButton(onClick = { if (channel != null) onLang() else onTop() }, contentPadding = PaddingValues(horizontal = 14.dp)) {
+        OutlinedButton(onClick = { if (year != null) onLang() else onTop() }, contentPadding = PaddingValues(horizontal = 14.dp)) {
             Text("‹  Back", maxLines = 1)
         }
         Spacer(Modifier.width(8.dp))
         TextButton(onClick = onTop) { Text("Folders", color = Muted, maxLines = 1) }
         Text("›", color = Muted, modifier = Modifier.align(Alignment.CenterVertically))
-        TextButton(onClick = onLang, enabled = channel != null) {
-            Text(lang.label, color = if (channel != null) Muted else Marigold, fontWeight = FontWeight.Bold, maxLines = 1)
+        TextButton(onClick = onLang, enabled = year != null) {
+            Text(lang.label, color = if (year != null) Muted else Marigold, fontWeight = FontWeight.Bold, maxLines = 1)
         }
-        if (channel != null) {
+        if (year != null) {
             Text("›", color = Muted, modifier = Modifier.align(Alignment.CenterVertically))
-            Text(channel, color = Marigold, fontWeight = FontWeight.Bold, maxLines = 1,
+            Text(if (year == 0) "Year not known" else "$year", color = Marigold, fontWeight = FontWeight.Bold, maxLines = 1,
                 modifier = Modifier.align(Alignment.CenterVertically).padding(horizontal = 12.dp))
         }
     }
@@ -262,9 +244,9 @@ private fun FolderCard(
                     modifier = Modifier.align(Alignment.Center).padding(horizontal = 8.dp))
             }
         }
-        Text(title, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        if (title.isNotEmpty()) Text(title, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
             fontSize = if (tv) 18.sp else 15.sp, modifier = Modifier.padding(top = 6.dp))
-        Text(count, color = Muted, fontSize = 13.sp, maxLines = 1)
+        Text(count, color = Muted, fontSize = 13.sp, maxLines = 1, modifier = Modifier.padding(top = if (title.isEmpty()) 6.dp else 0.dp))
     }
 }
 

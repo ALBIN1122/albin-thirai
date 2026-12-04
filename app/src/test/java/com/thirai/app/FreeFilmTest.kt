@@ -89,5 +89,9 @@ class FreeFilmTest {
             .forEach { rows.put(org.json.JSONObject().put("v", it.id).put("lang", it.lang.name).put("name", it.name)
                 .put("native", it.tamil ?: "").put("credits", it.credits).put("year", it.year ?: 0).put("raw", it.raw)) }
         File("build/free-names.json").writeText(rows.toString())
+        val unique = (0 until a.length()).map { val o = a.getJSONObject(it); FreeFilm(o.getString("v"), o.getString("t"), o.getString("c"), "", 0, 0, o.optInt("y")) }
+            .filter { filmLanguage(it.raw, it.channel, vetted = true) != null }
+            .distinctBy { "${it.lang}/${it.name.lowercase().filter(Char::isLetterOrDigit)}/${it.year ?: ""}" }
+        File("build/unique-count.txt").writeText("${unique.size} TA=${unique.count { it.lang == Lang.TA }} ML=${unique.count { it.lang == Lang.ML }}")
     }
 }

@@ -19,12 +19,12 @@ import java.io.File
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w393dp-h851dp-port-xxhdpi")
 class ScreenshotTest {
-    private fun shot(name: String, tab: Int = 0, film: String? = null, fontScale: Float = 1f, folder: String? = null, channel: String? = null) {
+    private fun shot(name: String, tab: Int = 0, film: String? = null, fontScale: Float = 1f, folder: String? = null, year: Int? = null) {
         RuntimeEnvironment.setFontScale(fontScale)
         val i = Intent(RuntimeEnvironment.getApplication(), MainActivity::class.java).putExtra("tab", tab)
         if (film != null) i.putExtra("film", film)
         if (folder != null) i.putExtra("folder", folder)
-        if (channel != null) i.putExtra("channel", channel)
+        if (year != null) i.putExtra("year", year)
         val a = Robolectric.buildActivity(MainActivity::class.java, i).setup().get()
         repeat(30) { shadowOf(Looper.getMainLooper()).idle() }
         val v = a.window.decorView
@@ -47,7 +47,7 @@ class ScreenshotTest {
     @Test @Config(qualifiers = "w360dp-h1500dp-port-xhdpi") fun folders() {
         shot("folders-top", fontScale = 1.3f)
         shot("folders-malayalam", folder = "ML", fontScale = 1.3f)
-        shot("folders-channel", folder = "ML", channel = "Saina Movies", fontScale = 1.3f)
+        shot("folders-year", folder = "ML", year = 1986, fontScale = 1.3f)
     }
     @Test @Config(qualifiers = "w960dp-h1200dp-land-xhdpi") fun foldersWide() {
         shot("folders-wide-top")

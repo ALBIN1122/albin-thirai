@@ -14,6 +14,11 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -89,6 +94,27 @@ val CHANNELS = linkedMapOf(
     "UCee0BVDd1FOlEAVjpvfRgcw" to "SME Malayalam Movies",
     "UC7wr_pLs8KVXkkXWZxHLR0A" to "East Coast",
     "UC3tiCRbv_yT7IgxVc7J2djw" to "Cinema Villa",
+    // More producers and distributors (added in 2.4)
+    "UC_gXhnzeF5_XIFn4gx_bocg" to "Raaj Kamal Films International",
+    "UClqoU3DHuKFsYCCLXUNUE1g" to "Kalaippuli S Thanu",
+    "UCf4CNcRPIJM6L7B9mnpqeFQ" to "PA Art Productions",
+    "UCU0PnZqMDQ0uvwacGzCX3NA" to "Suresh Productions",
+    "UCT3gi1UY3O-dHW8sd_AOuYQ" to "Sun Life",
+    "UCESK-e5qHVy1upS1NKu3WjQ" to "Zee Movies Tamil",
+    "UC49fGmz1Dj5Pk_avnat8KnA" to "AE On Demand",
+    "UCBrwDaAUGlzzqYd8BYofvWQ" to "APN Films",
+    "UCOpUWgNJq1kUlB3Z5KM7X-A" to "Vision Time Tamil",
+    "UCnOfl8ZOfBPkYTdXXt4Jj9Q" to "RJS Cinemas",
+    "UCyLLK748o-lAysoC1rt-17w" to "Tamil Movieplex",
+    "UCMeSaGjnpM_l8l7M7A8w0BQ" to "SpeedTamil Online Movies",
+    "UCy5hbdEBeIYC9Tya56Idxog" to "Movie World Tamil Movies",
+    "UC-y6ddbfjQiKV43LVfOKiMw" to "Central Talkies",
+    "UCMOBkgigt10KO7dwaUgxX4g" to "Movie World Malayalam Movies",
+    "UCt_NL5E_8-ma9qCrZT1-p7Q" to "Movie World Cinemas",
+    "UCM8Qzy5gUqqr8witScJwQRg" to "Wilson Videos",
+    "UC8hEfp6MPMfgfGJLhhNePtw" to "SM Sree Movies",
+    "UCd2MhKpqYpovImh6LbwI80w" to "Scube Films",
+    "UCPUMz-HWX7zrj-KI5x2bx1Q" to "Millennium Entertainment",
 )
 
 /** The languages the app offers, each shown as its own folder. */
@@ -99,10 +125,12 @@ enum class Lang(val label: String, val native: String) {
 /** Channels whose films are in Malayalam. Every other channel is Tamil, except the mixed ones. */
 private val MALAYALAM = setOf("Millennium Cinemas", "Saina Movies", "Matinee Now", "Speed Audio & Video",
     "Speed Mammootty Movies", "Online Movies", "Malayalam Movie House", "Music Zone Movies", "Malayalam Latest Movies",
-    "Mollywood Movies", "Film Library", "Chiriyo Chiri", "Sree Movies", "SME Malayalam Movies", "East Coast", "Cinema Villa")
+    "Mollywood Movies", "Film Library", "Chiriyo Chiri", "Sree Movies", "SME Malayalam Movies", "East Coast", "Cinema Villa",
+    "Central Talkies", "Movie World Malayalam Movies", "Movie World Cinemas", "Wilson Videos",
+    "SM Sree Movies", "Scube Films")
 
 /** Channels that post films in several languages: the title has to name the language. */
-private val MIXED = setOf("Eros Universe South")
+private val MIXED = setOf("Eros Universe South", "Suresh Productions", "Millennium Entertainment")
 
 private val FULL = Regex("(?i)\\b(full|complete)\\b.{0,16}\\b(movie|film)|\\btamil\\s+(superhit\\s+|classic\\s+|old\\s+)?(movie|film)\\b|திரைப்படம்" +
     "|\\bmalayalam\\s+((super\\s*hit|classic|old|comedy|action|family|romantic|thriller)\\s+)*(movie|film)\\b")
@@ -128,7 +156,7 @@ fun filmLanguage(title: String, channel: String, vetted: Boolean = false): Lang?
 fun isTamilFullFilm(title: String, channel: String, vetted: Boolean = false) = filmLanguage(title, channel, vetted) == Lang.TA
 
 private val TAMIL_CHARS = Regex("[\\u0B80-\\u0BFF\\u0D00-\\u0D7F]")
-private val GENERIC = Regex("(?i)^((super\\s*hit|new|latest|old|classic|malayalam|tamil|comedy|action|family|romantic|thriller|political|mass|movie|film|full|hd|4k|uhd|enhanced|remastered|entertainer|drama|crime|suspense|horror|evergreen|dubbed|blockbuster|mohanlal|mammootty|war|devotional|mystery|adventure|fantasy|historical|musical|ultra|&|and)\\s*)+$")
+private val GENERIC = Regex("(?i)^((super\\s*hit|new|latest|old|classic|malayalam|tamil|comedy|action|family|romantic|thriller|political|mass|movies?|films?|full|hd|4k|uhd|enhanced|remastered|entertainer|drama|crime|suspense|horror|evergreen|dubbed|blockbuster|mohanlal|mammootty|war|devotional|mystery|adventure|fantasy|historical|musical|ultra|&|and)\\s*)+$")
 /** Tamil promo phrases such as "சூப்பர்ஹிட் திரைப்படம்" ("superhit film") that are never the film's name. */
 private val SCRIPT_PROMO = Regex("திரைப்படம்|சூப்பர்\\s*ஹிட்|சூப்பர்ஹிட்|ചിത്രം|സൂപ്പർ\\s*ഹിറ്റ്")
 private val PROMO = Regex("(?i)\\b(movie|film|watch free|tamil|malayalam|hd|4k|lyca|divo|kalaignar|sun nxt|uie|tentkotta|eros|saina|subtitles?|blockbuster|super ?hit)\\b|^\\(?\\d{4}\\)?$")
@@ -265,9 +293,9 @@ class FreeRepo private constructor(private val ctx: Context) {
         return sort(upgraded + seed.filter { it.id !in ids })
     }
 
-    /** Newest first, and one card per film per channel (studios often upload the same film twice). */
+    /** Newest first, and one card per film: the same film is often on several channels, or uploaded twice. */
     private fun sort(l: List<FreeFilm>) = l.sortedWith(compareByDescending<FreeFilm> { it.published }.thenByDescending { it.added })
-        .distinctBy { it.channel + "/" + it.name.lowercase().filter(Char::isLetterOrDigit) }
+        .distinctBy { "${it.lang}/${it.name.lowercase().filter(Char::isLetterOrDigit)}/${it.year ?: ""}" }
 
     /** Reads every channel's public feed and keeps any new full-length Tamil or Malayalam film. */
     suspend fun refresh(): Int = lock.withLock {
@@ -278,8 +306,14 @@ class FreeRepo private constructor(private val ctx: Context) {
         var added = 0
         var failures = 0
         withContext(Dispatchers.IO) {
-            for ((cid, name) in CHANNELS) {
-                val xml = runCatching { fetch("https://www.youtube.com/feeds/videos.xml?channel_id=$cid") }.getOrNull()
+            // Every channel's feed, eight at a time, so a check takes seconds rather than a minute.
+            val gate = Semaphore(8)
+            val feeds = coroutineScope {
+                CHANNELS.map { (cid, name) ->
+                    async { gate.withPermit { name to runCatching { fetch("https://www.youtube.com/feeds/videos.xml?channel_id=$cid") }.getOrNull() } }
+                }.awaitAll()
+            }
+            for ((name, xml) in feeds) {
                 if (xml == null) { failures++; continue }
                 for (e in parseFeed(xml)) {
                     if (filmLanguage(e.second, name) == null) continue
@@ -332,12 +366,12 @@ class FreeRepo private constructor(private val ctx: Context) {
         @Volatile private var inst: FreeRepo? = null
         fun get(ctx: Context) = inst ?: synchronized(this) { inst ?: FreeRepo(ctx.applicationContext).also { inst = it } }
 
-        /** Checks for new films twice a day in the background, with no action from the viewer. */
+        /** Checks for new films every 6 hours in the background, with no action from the viewer. */
         fun schedule(ctx: Context) {
-            val req = PeriodicWorkRequestBuilder<SyncWorker>(12, TimeUnit.HOURS)
+            val req = PeriodicWorkRequestBuilder<SyncWorker>(6, TimeUnit.HOURS)
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                 .build()
-            runCatching { WorkManager.getInstance(ctx).enqueueUniquePeriodicWork("free-films", ExistingPeriodicWorkPolicy.KEEP, req) }
+            runCatching { WorkManager.getInstance(ctx).enqueueUniquePeriodicWork("free-films", ExistingPeriodicWorkPolicy.UPDATE, req) }
         }
     }
 }
