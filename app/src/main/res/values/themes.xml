@@ -1,0 +1,13 @@
+<resources>
+    <style name="Theme.Thirai" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/ground</item>
+        <item name="android:statusBarColor">@color/ground</item>
+        <item name="android:navigationBarColor">@color/ground</item>
+    </style>
+    <style name="Theme.Thirai.Player" parent="android:Theme.Material.NoActionBar.Fullscreen">
+        <item name="android:windowBackground">@android:color/black</item>
+    </style>
+    <color name="ground">#FF1A0A0D</color>
+    <color name="crimson">#FF8E1426</color>
+    <color name="marigold">#FFF2A900</color>
+</resources>
