@@ -13,8 +13,8 @@ android {
         applicationId = "com.thirai.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 15
-        versionName = "2.4"
+        versionCode = 16
+        versionName = "2.5"
     }
     signingConfigs {
         // The key every Albin Thirai release is signed with: keystore/keystore.properties and the

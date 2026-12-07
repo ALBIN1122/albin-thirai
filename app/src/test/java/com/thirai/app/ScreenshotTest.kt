@@ -26,6 +26,9 @@ class ScreenshotTest {
         if (folder != null) i.putExtra("folder", folder)
         if (year != null) i.putExtra("year", year)
         val a = Robolectric.buildActivity(MainActivity::class.java, i).setup().get()
+        val repo = FreeRepo.get(a)
+        var waited = 0
+        while (repo.loading.value && waited < 30_000) { Thread.sleep(50); waited += 50; shadowOf(Looper.getMainLooper()).idle() }
         repeat(30) { shadowOf(Looper.getMainLooper()).idle() }
         val v = a.window.decorView
         val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)

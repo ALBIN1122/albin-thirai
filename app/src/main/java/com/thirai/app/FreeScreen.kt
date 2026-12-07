@@ -78,7 +78,7 @@ fun FreeScreen(
         item(span = { GridItemSpan(maxLineSpan) }) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Free full films", fontSize = if (tv) 30.sp else 24.sp, fontWeight = FontWeight.Black)
-                Text("${all.size} Tamil and Malayalam films" +
+                Text((if (repo.loading.value) "Tamil and Malayalam films" else "${all.size} Tamil and Malayalam films") +
                     if (fresh > 0) " · $fresh new this week" else "", color = Muted)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     val status = when {
@@ -106,8 +106,16 @@ fun FreeScreen(
             }
         }
 
+        if (repo.loading.value) item(span = { GridItemSpan(maxLineSpan) }) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 32.dp)) {
+                CircularProgressIndicator(Modifier.size(if (tv) 32.dp else 24.dp), strokeWidth = 3.dp, color = Marigold)
+                Spacer(Modifier.width(16.dp))
+                Text("Loading films…", fontSize = if (tv) 22.sp else 16.sp, color = Muted)
+            }
+        }
+
         // Top level: one folder per language.
-        if (lang == null && !searching) {
+        if (lang == null && !searching && !repo.loading.value) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Text("Folders", fontSize = big, fontWeight = FontWeight.Bold)
             }
@@ -157,7 +165,7 @@ fun FreeScreen(
             }
         }
         // Inside a language the year folders are the list; films show once a year is open, or when searching.
-        val showFilms = lang == null || yearOpen != null || searching
+        val showFilms = (lang == null || yearOpen != null || searching) && !repo.loading.value
         if (showFilms) item(span = { GridItemSpan(maxLineSpan) }) {
             Text(when {
                 searching -> "${list.size} found"
@@ -166,7 +174,7 @@ fun FreeScreen(
                 else -> "Latest films"
             }, fontSize = big, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
         }
-        if (showFilms && list.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
+        if (showFilms && list.isEmpty() && !repo.loading.value) item(span = { GridItemSpan(maxLineSpan) }) {
             Text("No free films match. Try another spelling or folder.", color = Muted,
                 modifier = Modifier.padding(vertical = 24.dp))
         }

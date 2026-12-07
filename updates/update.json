@@ -1,5 +1,5 @@
 {
-  "version": "2.4",
-  "notes": "Folders now go Tamil or Malayalam, then year of release, then films. No channel names anywhere. About 1,200 more films, and new films are checked every hour while the app is open.",
+  "version": "2.5",
+  "notes": "Fixes the blank screen on Android TV: the app now opens straight away and loads the film list in the background. Corrects the release year of some sequels.",
   "apk": "https://raw.githubusercontent.com/ALBIN1122/albin-thirai/main/updates/AlbinThirai.apk"
 }

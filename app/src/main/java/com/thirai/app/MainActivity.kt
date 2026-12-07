@@ -210,7 +210,7 @@ private fun Header(tab: Int, tv: Boolean, store: Store, repo: FreeRepo, onTab: (
                 Text("Surprise", maxLines = 1, softWrap = false)
             }
         }
-        val labels = listOf("Watch free (${repo.films.value.size})", "Classics", "Watchlist (${store.watchlist.value.size})",
+        val labels = listOf(if (repo.loading.value) "Watch free" else "Watch free (${repo.films.value.size})", "Classics", "Watchlist (${store.watchlist.value.size})",
             "Seen (${store.watched.value.size})")
         // Wraps onto a second line on narrow screens instead of running off the edge.
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {

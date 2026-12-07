@@ -161,18 +161,31 @@ private val GENERIC = Regex("(?i)^((super\\s*hit|new|latest|old|classic|malayala
 private val SCRIPT_PROMO = Regex("திரைப்படம்|சூப்பர்\\s*ஹிட்|சூப்பர்ஹிட்|ചിത്രം|സൂപ്പർ\\s*ഹിറ്റ്")
 private val PROMO = Regex("(?i)\\b(movie|film|watch free|tamil|malayalam|hd|4k|lyca|divo|kalaignar|sun nxt|uie|tentkotta|eros|saina|subtitles?|blockbuster|super ?hit)\\b|^\\(?\\d{4}\\)?$")
 
+// Built once: compiling a pattern is slow, and these run on every title (thousands at start-up).
+private val LANG_TAIL = Regex("(?i)(?<=\\S)\\s+((evergreen|classic|super\\s*hit|old|new|latest)\\s+)*(malayalam|tamil)" +
+    "((\\s+(dubbed|blockbuster|super\\s*hit|comedy|action|family|romantic|thriller|crime|suspense|horror|drama|classic|evergreen|movie|film|full|hd))+\\b.*|\\s*)$")
+private val HIT_PREFIX = Regex("(?i)^.*?\\b(super\\s*hit|blockbuster)\\b.*?\\bmovie\\b")
+private val FULL_TAIL = Regex("(?i)(\\b(tamil|malayalam)\\s+)?\\b(full|complete)\\b.*$")
+private val QUALITY = Regex("(?i)\\b(4k|uhd|enhanced|remastered)\\b")
+private val SYMBOLS = Regex("[\\p{So}\\uFE0F\\u200D]|\\p{Cs}")
+private val BRACKETS = Regex("(?i)\\[.*?\\]|\\(.*?\\)|\\{.*?\\}|\\b4k\\b|\\bhd\\b")
+private val MOVIE_TAIL = Regex("(?i)(?<=\\S)\\s+(movie|film)$")
+private val PART_SPLIT = Regex("\\s+[|–-]\\s+|\\s*\\|\\s*")
+private val LATIN = Regex("[A-Za-z]")
+private val SCRIPT_RUN = Regex("[\\u0B80-\\u0BFF\\u0D00-\\u0D7F]+")
+private val CAST_LIST = Regex("[,&·]")
+
 /** Strips "Full Movie", "4K", "(2013)", "Super Hit Action Movie" and the like from a title part. */
 private fun clean(s: String): String = s
     // "Commissioner Malayalam Movie", "Adanga Maru Malayalam Dubbed Blockbuster": the name comes before the language.
-    .replace(Regex("(?i)(?<=\\S)\\s+((evergreen|classic|super\\s*hit|old|new|latest)\\s+)*(malayalam|tamil)" +
-        "((\\s+(dubbed|blockbuster|super\\s*hit|comedy|action|family|romantic|thriller|crime|suspense|horror|drama|classic|evergreen|movie|film|full|hd))+\\b.*|\\s*)$"), "")
-    .replace(Regex("(?i)^.*?\\b(super\\s*hit|blockbuster)\\b.*?\\bmovie\\b"), "")
-    .replace(Regex("(?i)(\\b(tamil|malayalam)\\s+)?\\b(full|complete)\\b.*$"), "")
-    .replace(Regex("(?i)\\b(4k|uhd|enhanced|remastered)\\b"), "")
-    .replace(Regex("[\\p{So}\\uFE0F\\u200D]|\\p{Cs}"), "")
-    .replace(Regex("(?i)\\[.*?\\]|\\(.*?\\)|\\{.*?\\}|\\b4k\\b|\\bhd\\b"), "")
+    .replace(LANG_TAIL, "")
+    .replace(HIT_PREFIX, "")
+    .replace(FULL_TAIL, "")
+    .replace(QUALITY, "")
+    .replace(SYMBOLS, "")
+    .replace(BRACKETS, "")
     .trim(' ', '-', ':', '|', '–', ',')
-    .replace(Regex("(?i)(?<=\\S)\\s+(movie|film)$"), "")  // "Pithamagan Movie"
+    .replace(MOVIE_TAIL, "")  // "Pithamagan Movie"
 
 /** Latin letters a Tamil or Malayalam initial is usually spelt with, so "காவலன்" matches "Kaavalan" but not "Vijay". */
 private val INITIALS = mapOf(
@@ -192,6 +205,11 @@ private fun soundsAlike(script: String, latin: String): Boolean {
 
 private val YEAR = Regex("\\b(19[4-9]\\d|20[0-3]\\d)\\b")
 
+/**
+ * A free film. Its name, language and script name are worked out from the YouTube title, which is slow
+ * for thousands of films, so the starter list and the saved list carry them ready-made ("n", "l", "nt")
+ * and a title is only worked out when they are missing (new uploads, or a list saved by an older version).
+ */
 data class FreeFilm(
     val id: String,
     val raw: String,
@@ -200,43 +218,57 @@ data class FreeFilm(
     val published: Long, // 0 when unknown (films from the built-in starter list)
     val added: Long,
     val knownYear: Int = 0, // release year from the film database when the title has none
+    private val preName: String? = null,
+    private val preLang: String? = null,
+    private val preNative: String? = null, // "" when the film has none
 ) {
-    private val parts = raw.split(Regex("\\s+[|–-]\\s+|\\s*\\|\\s*")).map { it.trim() }.filter { it.isNotEmpty() }
+    private val parts by lazy { raw.split(PART_SPLIT).map { it.trim() }.filter { it.isNotEmpty() } }
+
+    /** Ready-made details were given, so the title needs no work. */
+    val prepared get() = preName != null && preLang != null && preNative != null
 
     /** The language this film is in; the seed and the feeds only ever hold films that have one. */
-    val lang: Lang = filmLanguage(raw, channel, vetted = true) ?: Lang.TA
+    val lang: Lang by lazy {
+        preLang?.let { l -> Lang.entries.firstOrNull { it.name == l } } ?: filmLanguage(raw, channel, vetted = true) ?: Lang.TA
+    }
 
     // Usually the first part; Malayalam uploads often lead with "Super Hit Comedy Full Movie | Name".
     // A name written only in Tamil or Malayalam script gives way to the English spelling right after it
     // (but not to a cast list); in "சிவகாசி Sivakasi" the script word is dropped. The script name is shown underneath.
-    val name: String = run {
+    val name: String by lazy { preName ?: parseName() }
+
+    private fun parseName(): String {
         val l = parts.take(3).map(::clean).filter { it.length > 1 && !GENERIC.matches(it) && !SCRIPT_PROMO.containsMatchIn(it) }
-        val first = l.firstOrNull() ?: return@run raw.take(40)
-        val latin = Regex("[A-Za-z]")
-        when {
+        val first = l.firstOrNull() ?: return raw.take(40)
+        return when {
             !TAMIL_CHARS.containsMatchIn(first) -> first
-            latin.containsMatchIn(first) -> first.replace(Regex("[\\u0B80-\\u0BFF\\u0D00-\\u0D7F]+"), "")
-                .trim(' ', '-', ':', '|', '–', ',').ifEmpty { first }
-            else -> l.getOrNull(1)?.takeIf { latin.containsMatchIn(it) && !TAMIL_CHARS.containsMatchIn(it) &&
-                !Regex("[,&·]").containsMatchIn(it) && soundsAlike(first, it) } ?: first
+            LATIN.containsMatchIn(first) -> first.replace(SCRIPT_RUN, "").trim(' ', '-', ':', '|', '–', ',').ifEmpty { first }
+            else -> l.getOrNull(1)?.takeIf { LATIN.containsMatchIn(it) && !TAMIL_CHARS.containsMatchIn(it) &&
+                !CAST_LIST.containsMatchIn(it) && soundsAlike(first, it) } ?: first
         }
     }
 
-    val tamil: String? = (parts.drop(1).firstOrNull { TAMIL_CHARS.containsMatchIn(it) }
-        ?: name.takeIf { TAMIL_CHARS.containsMatchIn(it) })?.let(::clean)?.takeIf { it.isNotEmpty() && it.length < 40 }
+    val tamil: String? by lazy {
+        if (preNative != null) preNative.ifEmpty { null }
+        else (parts.drop(1).firstOrNull { TAMIL_CHARS.containsMatchIn(it) }
+            ?: name.takeIf { TAMIL_CHARS.containsMatchIn(it) })?.let(::clean)?.takeIf { it.isNotEmpty() && it.length < 40 }
+    }
 
     /** Release year: from the title, else from the film database. */
-    val year: Int? = YEAR.find(raw)?.value?.toInt() ?: knownYear.takeIf { it > 0 }
+    val year: Int? by lazy { YEAR.find(raw)?.value?.toInt() ?: knownYear.takeIf { it > 0 } }
 
     /** The rest of the title: usually cast, director and genre, minus promo words. */
-    val credits: String = parts.drop(1)
-        .filterNot { TAMIL_CHARS.containsMatchIn(it) || PROMO.containsMatchIn(it) || it.equals(channel, true) || it.length < 3 }
-        .joinToString(" · ")
+    val credits: String by lazy {
+        parts.drop(1)
+            .filterNot { TAMIL_CHARS.containsMatchIn(it) || PROMO.containsMatchIn(it) || it.equals(channel, true) || it.length < 3 }
+            .joinToString(" · ")
+    }
 
     val thumb get() = "https://i.ytimg.com/vi/$id/hqdefault.jpg"
 
     fun toJson() = JSONObject().put("v", id).put("t", raw).put("c", channel).put("len", length)
         .put("p", published).put("a", added).apply { if (knownYear > 0) put("y", knownYear) }
+        .put("n", name).put("l", lang.name).put("nt", tamil ?: "")
 }
 
 class FreeRepo private constructor(private val ctx: Context) {
@@ -244,7 +276,22 @@ class FreeRepo private constructor(private val ctx: Context) {
     private val prefs = ctx.getSharedPreferences("thirai", Context.MODE_PRIVATE)
     private val lock = Mutex()
 
-    val films = mutableStateOf(load())
+    /** Empty until the list has loaded, which happens off the main thread so the first screen shows at once. */
+    val films = mutableStateOf<List<FreeFilm>>(emptyList())
+    val loading = mutableStateOf(true)
+    private val ready = kotlinx.coroutines.CompletableDeferred<Unit>()
+
+    init {
+        Thread({
+            val list = runCatching { load() }.getOrDefault(emptyList())
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                films.value = list; loading.value = false; ready.complete(Unit)
+            }
+        }, "load-films").start()
+    }
+
+    /** Waits until the list has loaded. */
+    suspend fun awaitLoaded() = ready.await()
     val lastSync = mutableLongStateOf(prefs.getLong("lastSync", 0))
     val syncing = mutableStateOf(false)
     val error = mutableStateOf<String?>(null)
@@ -277,14 +324,15 @@ class FreeRepo private constructor(private val ctx: Context) {
         runCatching {
             val o = a.getJSONObject(i)
             FreeFilm(o.getString("v"), o.getString("t"), o.getString("c"), o.optString("len"),
-                o.optLong("p"), o.optLong("a", now), o.optInt("y"))
+                o.optLong("p"), o.optLong("a", now), o.optInt("y"),
+                o.optString("n").ifEmpty { null }, o.optString("l").ifEmpty { null }, if (o.has("nt")) o.getString("nt") else null)
         }.getOrNull()
     }
 
     private fun load(): List<FreeFilm> {
         val seed = runCatching {
             parse(JSONArray(ctx.assets.open("free_seed.json").bufferedReader().readText()), 0)
-        }.map { l -> l.filter { filmLanguage(it.raw, it.channel, vetted = it.length.isNotEmpty()) != null } }.getOrDefault(emptyList())
+        }.map { l -> l.filter { it.prepared || filmLanguage(it.raw, it.channel, vetted = it.length.isNotEmpty()) != null } }.getOrDefault(emptyList())
         val saved = runCatching { parse(JSONArray(cache.readText()), 0) }.getOrDefault(emptyList())
         val ids = saved.map { it.id }.toSet()
         // Films saved by an older version have no database year: take it from the starter list.
@@ -298,7 +346,12 @@ class FreeRepo private constructor(private val ctx: Context) {
         .distinctBy { "${it.lang}/${it.name.lowercase().filter(Char::isLetterOrDigit)}/${it.year ?: ""}" }
 
     /** Reads every channel's public feed and keeps any new full-length Tamil or Malayalam film. */
-    suspend fun refresh(): Int = lock.withLock {
+    suspend fun refresh(): Int {
+        awaitLoaded()
+        return refreshLoaded()
+    }
+
+    private suspend fun refreshLoaded(): Int = lock.withLock {
         syncing.value = true
         error.value = null
         val now = System.currentTimeMillis()
@@ -329,9 +382,13 @@ class FreeRepo private constructor(private val ctx: Context) {
         if (failures == CHANNELS.size) {
             error.value = "Couldn't reach YouTube. New films will be checked again later."
         } else {
-            val list = sort(known.values.toList())
+            // Sorting and saving touch every film: done off the main thread so the screen never stalls.
+            val list = withContext(Dispatchers.Default) {
+                sort(known.values.toList()).also { l ->
+                    runCatching { cache.writeText(JSONArray(l.map { it.toJson() }).toString()) }
+                }
+            }
             films.value = list
-            runCatching { cache.writeText(JSONArray(list.map { it.toJson() }).toString()) }
             lastSync.longValue = now
             prefs.edit().putLong("lastSync", now).apply()
         }
@@ -406,7 +463,7 @@ object FilmYears {
 
     /** Spelling-tolerant key: "Kaadhal" and "Kadhal", "Thiruda" and "Tiruda" meet. */
     fun sound(s: String): String {
-        var k = s.lowercase().replace(Regex("\\(.*?\\)"), "").filter { it.isLetter() }
+        var k = s.lowercase().replace(Regex("\\(.*?\\)"), "").filter { it.isLetterOrDigit() }  // digits kept: "Billa 2" is not "Billa"
         for ((a, b) in listOf("ee" to "i", "oo" to "u", "th" to "t", "dh" to "d", "zh" to "l", "sh" to "s", "ch" to "c",
             "kh" to "k", "ph" to "p", "bh" to "b", "gh" to "g", "w" to "v", "z" to "l", "y" to "i", "j" to "g")) k = k.replace(a, b)
         return k.replace(Regex("(.)\\1+"), "$1")
